@@ -1,0 +1,32 @@
+lock:
+  generatedAt: 2026-12-11T18:00:07.940Z
+  initializrVersion: 4.3.0
+  templates:
+    backend-spring-hexagonal: 0.1.0
+  generatedFiles:
+    - README.md
+    - pom.xml
+    - Dockerfile
+    - docker-compose.yml
+    - docker-compose.prod.yml
+    - .env.example
+    - scripts/check-production-compose.sh
+    - .github/workflows/ci.yml
+    - .github/workflows/docker-publish.yml
+    - .github/workflows/deploy.yml
+    - .yowyob/project.yaml
+    - .yowyob/lock.yaml
+    - .yowyob/infrastructure.yaml
+    - .yowyob/features.json
+    - FEATURES.md
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/KernelWebClientConfiguration.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/OrganizationKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/AuthKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/RolesKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/FileKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/PlatformKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/NotificationKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/AddressesKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/AdministrationKernelClient.java
+    - src/main/java/com/yowyob/proxymedoc/adapter/out/kernel/ActorKernelClient.java
+    - API_USAGE.md

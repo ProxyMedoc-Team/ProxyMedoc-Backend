@@ -1,0 +1,8 @@
+version: 1
+network: yowyob
+capabilities:
+  postgresql: dedicated
+  redis: disabled
+  kafka: disabled
+  elasticsearch: disabled
+  minio: disabled

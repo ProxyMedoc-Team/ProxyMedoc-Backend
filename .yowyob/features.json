@@ -1,0 +1,82 @@
+{
+  "engineVersion": "0.1.0",
+  "generatedAt": "2026-12-11T18:00:07.638Z",
+  "selected": [
+    {
+      "name": "postgresql",
+      "category": "database",
+      "env": [
+        "DB_HOST",
+        "DB_PORT",
+        "DB_NAME",
+        "DB_USERNAME",
+        "DB_PASSWORD"
+      ],
+      "files": [
+        "docker-compose.yml",
+        "docker-compose.prod.yml",
+        "src/main/resources/application.yml"
+      ]
+    },
+    {
+      "name": "liquibase",
+      "category": "migration",
+      "env": [
+        "LIQUIBASE_ENABLED"
+      ],
+      "files": [
+        "src/main/resources/db/changelog/db.changelog-master.yaml"
+      ]
+    },
+    {
+      "name": "openapi",
+      "category": "api-docs",
+      "env": [
+        "SWAGGER_SERVER_URL"
+      ],
+      "files": [
+        "src/main/resources/application.yml"
+      ]
+    },
+    {
+      "name": "actuator",
+      "category": "observability",
+      "env": [],
+      "files": [
+        "src/main/resources/application.yml"
+      ]
+    },
+    {
+      "name": "docker",
+      "category": "delivery",
+      "env": [],
+      "files": [
+        "Dockerfile",
+        "docker-compose.yml",
+        "docker-compose.prod.yml"
+      ]
+    },
+    {
+      "name": "github-actions",
+      "category": "delivery",
+      "env": [],
+      "files": [
+        ".github/workflows/ci.yml"
+      ]
+    },
+    {
+      "name": "kernel-client",
+      "category": "kernel",
+      "env": [
+        "KERNEL_BASE_URL",
+        "KERNEL_CLIENT_ID",
+        "KERNEL_API_KEY",
+        "KERNEL_TENANT_ID"
+      ],
+      "files": [
+        "API_USAGE.md"
+      ]
+    }
+  ],
+  "unsupported": []
+}

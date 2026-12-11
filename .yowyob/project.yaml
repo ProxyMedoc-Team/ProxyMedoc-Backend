@@ -1,0 +1,54 @@
+project:
+  name: proxymedoc-backend
+  type: kernel-consumer
+  architecture: hexagonal
+  standardVersion: 0.1.0
+  blueprint: backend-spring-hexagonal
+  blueprintVersion: 0.1.0
+  repository:
+    organization: nzadensangou
+    branch: main
+
+runtime:
+  language: java
+  java: 21
+  springBoot: 4.0.6
+  buildTool: maven
+
+stack:
+  web: webflux
+  persistence: r2dbc
+  database: postgresql
+  migration: liquibase
+  cache: none
+  messaging: none
+  search: none
+
+infrastructure:
+  network: yowyob
+  capabilities:
+    postgresql: dedicated
+    redis: disabled
+    kafka: disabled
+    elasticsearch: disabled
+    minio: disabled
+deployment:
+  mode: docker-compose
+  domain: demo.yowyob.com
+  pathPrefix: /proxymedoc-api
+
+kernel:
+  enabled: true
+  baseUrl: https://kernel-core.yowyob.com
+  tenantId: 11111111-1111-1111-1111-111111111111
+  clientId: proxymedoc-backend
+  consumedServices:
+    - ORGANIZATION
+    - AUTH
+    - ROLES
+    - FILE
+    - PLATFORM
+    - NOTIFICATION
+    - ADDRESSES
+    - ADMINISTRATION
+    - ACTOR
