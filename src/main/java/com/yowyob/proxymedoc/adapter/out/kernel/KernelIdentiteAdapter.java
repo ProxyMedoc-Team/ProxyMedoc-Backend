@@ -1,0 +1,132 @@
+package com.yowyob.proxymedoc.adapter.out.kernel;
+
+import java.time.Duration;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort;
+import com.yowyob.proxymedoc.config.KernelClientProperties;
+import com.yowyob.proxymedoc.domain.exception.IdentifiantsInvalidesException;
+import com.yowyob.proxymedoc.domain.exception.ServiceIndisponibleException;
+import reactor.core.publisher.Mono;
+
+/**
+ * Connexion et inscription via le Kernel AUTH (POST /api/auth/login, /api/auth/sign-up), avec la
+ * clé de l'application (en-têtes X-Client-Id / X-Api-Key posés par {@code kernelWebClient}).
+ *
+ * <p>La forme exacte de la réponse de connexion n'est pas décrite dans l'OpenAPI du Kernel
+ * (« data » générique) : on y cherche « accessToken » et, si le Kernel demande de choisir un
+ * contexte (« selectionToken »), on sélectionne le premier proposé. À valider dès que la clé
+ * Kernel est disponible.
+ */
+public class KernelIdentiteAdapter implements IdentiteKernelPort {
+
+    private static final Duration DELAI = Duration.ofSeconds(15);
+    private static final ParameterizedTypeReference<Map<String, Object>> JSON = new ParameterizedTypeReference<>() {
+    };
+
+    private final WebClient kernel;
+    private final KernelClientProperties proprietes;
+
+    public KernelIdentiteAdapter(WebClient kernelWebClient, KernelClientProperties proprietes) {
+        this.kernel = kernelWebClient;
+        this.proprietes = proprietes;
+    }
+
+    @Override
+    public boolean disponible() {
+        return true;
+    }
+
+    @Override
+    public Mono<Jetons> connexion(String email, String motDePasse) {
+        return post("/api/auth/login", Map.of("principal", email, "password", motDePasse))
+                .onErrorMap(WebClientResponseException.class, e -> e.getStatusCode().is4xxClientError()
+                        ? new IdentifiantsInvalidesException("Identifiants invalides")
+                        : new ServiceIndisponibleException("Le service de connexion ne répond pas"))
+                .flatMap(this::jetons);
+    }
+
+    @Override
+    public Mono<Jetons> inscription(NouveauCompte compte) {
+        Map<String, Object> corps = new HashMap<>();
+        corps.put("tenantId", proprietes.tenantId());
+        corps.put("firstName", compte.prenom() == null || compte.prenom().isBlank() ? compte.nom() : compte.prenom());
+        corps.put("lastName", compte.nom() == null || compte.nom().isBlank() ? compte.prenom() : compte.nom());
+        corps.put("username", compte.email());
+        corps.put("email", compte.email());
+        corps.put("password", compte.motDePasse());
+        if (compte.telephone() != null && !compte.telephone().isBlank()) {
+            corps.put("phoneNumber", compte.telephone());
+        }
+        return post("/api/auth/sign-up", corps)
+                .onErrorMap(WebClientResponseException.class, e -> e.getStatusCode().is4xxClientError()
+                        ? new IllegalArgumentException(messageKernel(e, "Inscription refusée par le service d'identité"))
+                        : new ServiceIndisponibleException("Le service d'inscription ne répond pas"))
+                .then(Mono.defer(() -> connexion(compte.email(), compte.motDePasse())));
+    }
+
+    private Mono<Map<String, Object>> post(String chemin, Map<String, Object> corps) {
+        return kernel.post().uri(chemin).bodyValue(corps).retrieve().bodyToMono(JSON).timeout(DELAI);
+    }
+
+    /** Extrait les jetons ; sélectionne le premier contexte si le Kernel le demande. */
+    private Mono<Jetons> jetons(Map<String, Object> reponse) {
+        Optional<String> acces = chercher(reponse, "accessToken");
+        if (acces.isPresent()) {
+            return Mono.just(new Jetons(acces.get(), chercher(reponse, "refreshToken").orElse(null)));
+        }
+        Optional<String> selection = chercher(reponse, "selectionToken");
+        Optional<String> contexte = premierContexte(reponse);
+        if (selection.isPresent() && contexte.isPresent()) {
+            return post("/api/auth/select-context", Map.of("selectionToken", selection.get(), "contextId", contexte.get()))
+                    .flatMap(r -> chercher(r, "accessToken")
+                            .map(a -> Mono.just(new Jetons(a, chercher(r, "refreshToken").orElse(null))))
+                            .orElseGet(() -> Mono.error(new ServiceIndisponibleException("Réponse de connexion inattendue"))));
+        }
+        return Mono.error(new ServiceIndisponibleException("Réponse de connexion inattendue (MFA ou vérification requise ?)"));
+    }
+
+    private static Optional<String> chercher(Object noeud, String cle) {
+        if (noeud instanceof Map<?, ?> map) {
+            if (map.get(cle) instanceof String s && !s.isBlank()) {
+                return Optional.of(s);
+            }
+            for (Object v : map.values()) {
+                Optional<String> trouve = chercher(v, cle);
+                if (trouve.isPresent()) return trouve;
+            }
+        } else if (noeud instanceof List<?> liste) {
+            for (Object v : liste) {
+                Optional<String> trouve = chercher(v, cle);
+                if (trouve.isPresent()) return trouve;
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static Optional<String> premierContexte(Map<String, Object> reponse) {
+        Object data = reponse.get("data");
+        if (data instanceof Map<?, ?> d && d.get("contexts") instanceof List<?> contextes && !contextes.isEmpty()
+                && contextes.get(0) instanceof Map<?, ?> premier) {
+            Object id = premier.get("contextId") != null ? premier.get("contextId") : premier.get("id");
+            return Optional.ofNullable(id).map(Object::toString);
+        }
+        return Optional.empty();
+    }
+
+    private static String messageKernel(WebClientResponseException e, String parDefaut) {
+        String corps = e.getResponseBodyAsString();
+        int i = corps.indexOf("\"message\":\"");
+        if (i < 0) {
+            return parDefaut;
+        }
+        int debut = i + "\"message\":\"".length();
+        int fin = corps.indexOf('"', debut);
+        return fin > debut ? corps.substring(debut, fin) : parDefaut;
+    }
+}

@@ -1,1 +1,14 @@
+# Secrets locaux : jamais dans Git
 .env
+*.local.properties
+
+# Build
+target/
+
+# Fichiers envoyés par les utilisateurs (photos, ordonnances...)
+uploads/
+
+# IDE
+.idea/
+.vscode/
+*.iml

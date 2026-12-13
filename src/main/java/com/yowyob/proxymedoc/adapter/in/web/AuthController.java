@@ -1,0 +1,196 @@
+package com.yowyob.proxymedoc.adapter.in.web;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.multipart.Part;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ServerWebExchange;
+import com.yowyob.proxymedoc.adapter.in.web.security.ConvertisseurJetons;
+import com.yowyob.proxymedoc.adapter.in.web.security.SessionUtilisateur;
+import com.yowyob.proxymedoc.adapter.in.web.security.UtilisateurCourant;
+import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase;
+import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.DemandeInscription;
+import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.Identite;
+import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.ProfilCree;
+import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort;
+import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort.Jetons;
+import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort.NouveauCompte;
+import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
+import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
+import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import reactor.core.publisher.Mono;
+
+/**
+ * Connexion et inscription. Les comptes (email, mot de passe) sont gérés par le Kernel AUTH : ces
+ * endpoints relaient les appels avec la clé de l'application, puis rattachent le compte à son
+ * profil ProxyMédoc. Les réponses gardent la forme de l'ancien backend (token, type, user).
+ */
+@RestController
+@RequestMapping("/api/auth")
+public class AuthController {
+
+    private static final int LONGUEUR_MIN_MOT_DE_PASSE = 8;
+
+    private final IdentiteKernelPort identite;
+    private final ProfilsUseCase profils;
+    private final ReactiveJwtDecoder decodeur;
+    private final UtilisateurCourant courant;
+
+    public AuthController(IdentiteKernelPort identite, ProfilsUseCase profils, ReactiveJwtDecoder decodeur,
+                          UtilisateurCourant courant) {
+        this.identite = identite;
+        this.profils = profils;
+        this.decodeur = decodeur;
+        this.courant = courant;
+    }
+
+    /** {"email", "password"} → jeton Kernel + profil ProxyMédoc (null s'il reste à créer). */
+    @PostMapping("/login")
+    public Mono<Map<String, Object>> connexion(@RequestBody Map<String, Object> corps) {
+        String email = texte(corps, "email").toLowerCase(Locale.ROOT);
+        String motDePasse = texte(corps, "password");
+        if (email.isEmpty() || motDePasse.isEmpty()) {
+            return Mono.error(new IllegalArgumentException("Email ou mot de passe manquant"));
+        }
+        return identite.connexion(email, motDePasse)
+                .flatMap(jetons -> decodeur.decode(jetons.accessToken())
+                        .flatMap(jwt -> profils.resoudre(ConvertisseurJetons.identite(jwt)))
+                        .map(Optional::of)
+                        .defaultIfEmpty(Optional.empty())
+                        .map(profil -> reponse("Connexion réussie", jetons, profil.orElse(null), null)));
+    }
+
+    @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public Mono<Map<String, Object>> inscriptionJson(@RequestBody Map<String, Object> corps) {
+        Map<String, String> champs = new HashMap<>();
+        corps.forEach((k, v) -> champs.put(k, v == null ? null : String.valueOf(v)));
+        return inscrire(champs, Multipart.AUCUN, Multipart.AUCUN, List.of());
+    }
+
+    /** Inscription avec documents : agrementMinsante, fichierRc, pharmacyImages (3 max). */
+    @PostMapping(value = "/register", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public Mono<Map<String, Object>> inscriptionMultipart(ServerWebExchange exchange) {
+        return exchange.getMultipartData().flatMap(parts -> Mono.zip(
+                        Multipart.fichier(parts, "agrementMinsante"),
+                        Multipart.fichier(parts, "fichierRc"),
+                        Multipart.fichiers(parts, "pharmacyImages"))
+                .flatMap(f -> inscrire(champs(parts), f.getT1(), f.getT2(), f.getT3())));
+    }
+
+    /**
+     * Si la requête porte déjà un jeton Kernel valide (compte créé ailleurs, sans profil), on crée
+     * seulement le profil ; sinon on crée d'abord le compte dans le Kernel.
+     */
+    private Mono<Map<String, Object>> inscrire(Map<String, String> c, FichierEnvoye agrement, FichierEnvoye rc,
+                                               List<FichierEnvoye> photos) {
+        DemandeInscription demande = demande(c, agrement, rc, photos);
+        return profils.verifier(demande)
+                .then(courant.session().map(Optional::of).defaultIfEmpty(Optional.empty()))
+                .flatMap(session -> session.isPresent()
+                        ? Mono.just(new Compte(new Identite(session.get().subject(), session.get().email()),
+                                new Jetons(session.get().jeton(), null)))
+                        : creerCompteKernel(c, demande))
+                .flatMap(compte -> profils.inscrire(demande, compte.identite(), compte.jetons().accessToken())
+                        .map(cree -> reponse("Inscription réussie", compte.jetons(), cree.utilisateur(), cree)));
+    }
+
+    private record Compte(Identite identite, Jetons jetons) {
+    }
+
+    private Mono<Compte> creerCompteKernel(Map<String, String> c, DemandeInscription d) {
+        String motDePasse = c.getOrDefault("password", "");
+        if (motDePasse == null || motDePasse.length() < LONGUEUR_MIN_MOT_DE_PASSE) {
+            return Mono.error(new IllegalArgumentException(
+                    "Le mot de passe doit contenir au moins " + LONGUEUR_MIN_MOT_DE_PASSE + " caractères"));
+        }
+        return identite.inscription(new NouveauCompte(d.prenom(), d.nom(), d.email(), d.telephone(), motDePasse))
+                .flatMap(jetons -> decodeur.decode(jetons.accessToken())
+                        .map(jwt -> new Compte(ConvertisseurJetons.identite(jwt), jetons)));
+    }
+
+    /** Profil de l'utilisateur connecté ; « profilRequis » si l'inscription reste à terminer. */
+    @GetMapping("/me")
+    public Mono<Map<String, Object>> moi() {
+        return courant.session()
+                .switchIfEmpty(Mono.error(new AccesRefuseException("Non authentifié")))
+                .map(AuthController::moi);
+    }
+
+    private static Map<String, Object> moi(SessionUtilisateur s) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("success", true);
+        m.put("user", s.utilisateur() == null ? null : Payloads.utilisateur(s.utilisateur()));
+        m.put("profilRequis", s.utilisateur() == null);
+        m.put("email", s.email());
+        return m;
+    }
+
+    private static Map<String, Object> reponse(String message, Jetons jetons, Utilisateur u, ProfilCree cree) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("success", true);
+        m.put("message", message);
+        m.put("token", jetons.accessToken());
+        m.put("refreshToken", jetons.refreshToken());
+        m.put("type", "Bearer");
+        m.put("user", u == null ? null : Payloads.utilisateur(u));
+        m.put("profilRequis", u == null);
+        if (cree != null && cree.pharmacie() != null) {
+            Map<String, Object> pharmacie = new HashMap<>();
+            pharmacie.put("id", cree.pharmacie().getId());
+            pharmacie.put("photo1Url", cree.pharmacie().getPhoto1Url());
+            pharmacie.put("photo2Url", cree.pharmacie().getPhoto2Url());
+            pharmacie.put("photo3Url", cree.pharmacie().getPhoto3Url());
+            m.put("pharmacy", pharmacie);
+        }
+        return m;
+    }
+
+    private static DemandeInscription demande(Map<String, String> c, FichierEnvoye agrement, FichierEnvoye rc,
+                                              List<FichierEnvoye> photos) {
+        String nom = c.getOrDefault("nom", c.get("name"));
+        String telephone = c.get("phone");
+        return new DemandeInscription(
+                c.getOrDefault("role", "patient"), nom, c.get("prenom"),
+                c.getOrDefault("email", "").trim().toLowerCase(Locale.ROOT), telephone,
+                c.get("pharmacyName"), c.get("pharmacyPhone"), c.get("licence"),
+                c.get("adresse"), c.get("rue"), c.get("quartier"), c.get("ville"), c.get("pointRepere"),
+                nombre(c.get("latitude")), nombre(c.get("longitude")), c.get("horaires"),
+                Boolean.parseBoolean(c.getOrDefault("estDeGarde", "false")), c.get("contact"),
+                agrement, rc, photos);
+    }
+
+    private static Map<String, String> champs(MultiValueMap<String, Part> parts) {
+        Map<String, String> champs = new HashMap<>();
+        parts.keySet().forEach(cle -> {
+            String v = Multipart.texte(parts, cle);
+            if (v != null) champs.put(cle, v);
+        });
+        return champs;
+    }
+
+    private static String texte(Map<String, Object> corps, String cle) {
+        Object v = corps.get(cle);
+        return v == null ? "" : String.valueOf(v).trim();
+    }
+
+    private static Double nombre(String v) {
+        if (v == null || v.isBlank()) {
+            return null;
+        }
+        try {
+            return Double.parseDouble(v.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+}

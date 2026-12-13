@@ -1,0 +1,122 @@
+package com.yowyob.proxymedoc.application.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.DemandeInscription;
+import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.Identite;
+import com.yowyob.proxymedoc.application.port.out.OrganisationKernelPort;
+import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
+import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
+import com.yowyob.proxymedoc.domain.model.Pharmacie;
+import com.yowyob.proxymedoc.domain.model.Role;
+import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
+import com.yowyob.proxymedoc.domain.model.TypeNotification;
+import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
+
+class ProfilServiceTest {
+
+    private UtilisateurRepositoryPort utilisateurs;
+    private PharmacieRepositoryPort pharmacies;
+    private Notificateur notificateur;
+    private ProfilService service;
+
+    @BeforeEach
+    void setUp() {
+        utilisateurs = mock(UtilisateurRepositoryPort.class);
+        pharmacies = mock(PharmacieRepositoryPort.class);
+        notificateur = mock(Notificateur.class);
+        OrganisationKernelPort organisations = mock(OrganisationKernelPort.class);
+        when(organisations.creer(any(), any())).thenReturn(Mono.empty());
+        service = new ProfilService(utilisateurs, pharmacies, mock(StockageFichiersPort.class), organisations,
+                notificateur, List.of("Admin@ProxyMedoc.cm"));
+        when(utilisateurs.findByKernelSubject(any())).thenReturn(Mono.empty());
+        when(utilisateurs.findByEmail(any())).thenReturn(Mono.empty());
+        when(utilisateurs.save(any())).thenAnswer(inv -> {
+            Utilisateur u = inv.getArgument(0);
+            if (u.getId() == null) u.setId(5L);
+            return Mono.just(u);
+        });
+        when(pharmacies.save(any())).thenAnswer(inv -> {
+            Pharmacie p = inv.getArgument(0);
+            if (p.getId() == null) p.setId(10L);
+            return Mono.just(p);
+        });
+        when(notificateur.notifierAdmins(any(), any())).thenReturn(Mono.empty());
+    }
+
+    private static DemandeInscription demande(String role, Double lat, Double lon) {
+        return new DemandeInscription(role, "Mbarga", "Paul", "paul@test.cm", "690000000", "Pharmacie Bastos",
+                null, "LIC-1", null, "12 rue Bastos", "Bastos", "Yaoundé", null, lat, lon, null, false, null,
+                null, null, List.of());
+    }
+
+    @Test
+    void unEmailAdminConfigureRecoitUnProfilAdmin() {
+        Utilisateur u = service.resoudre(new Identite("kernel-1", "admin@proxymedoc.cm")).block();
+        assertThat(u.getRole()).isEqualTo(Role.ADMIN);
+    }
+
+    @Test
+    void unCompteSansProfilNEstPasResolu() {
+        assertThat(service.resoudre(new Identite("kernel-2", "x@test.cm")).blockOptional()).isEmpty();
+    }
+
+    @Test
+    void lInscriptionPharmacieCreeUnePharmacieEnAttenteEtPrevientLesAdmins() {
+        var cree = service.inscrire(demande("pharmacie", 3.87, 11.51), new Identite("kernel-3", "paul@test.cm"), "jeton").block();
+        assertThat(cree.utilisateur().getRole()).isEqualTo(Role.PHARMACIE);
+        assertThat(cree.utilisateur().getPharmacieId()).isEqualTo(10L);
+        assertThat(cree.pharmacie().getStatut()).isEqualTo(StatutPharmacie.EN_ATTENTE);
+        assertThat(cree.pharmacie().getAdresse()).isEqualTo("12 rue Bastos, Bastos, Yaoundé");
+        verify(notificateur).notifierAdmins(eq(TypeNotification.COMPTE), contains("Nouvelle pharmacie à valider : « Pharmacie Bastos » (Yaoundé)"));
+    }
+
+    @Test
+    void unePharmacieHorsDuCamerounEstRefusee() {
+        StepVerifier.create(service.verifier(demande("pharmacie", 48.85, 2.35)))
+                .expectErrorMatches(e -> e.getMessage().contains("Cameroun")).verify();
+    }
+
+    @Test
+    void leRoleAdminNePeutPasEtreDemande() {
+        StepVerifier.create(service.verifier(demande("admin", null, null)))
+                .expectErrorMatches(e -> e.getMessage().contains("Rôle invalide")).verify();
+    }
+
+    private static DemandeInscription demandeAvecEmail(String role, String email) {
+        return new DemandeInscription(role, "Admin", null, email, null, "Pharmacie X", null, "LIC-9", null,
+                null, null, "Yaoundé", null, 3.87, 11.51, null, false, null, null, null, List.of());
+    }
+
+    @Test
+    void uneAdresseAdminQuiSInscritDevientAdmin() {
+        var cree = service.inscrire(demandeAvecEmail("patient", "ADMIN@proxymedoc.cm"), new Identite("dev|1", "admin@proxymedoc.cm"), null).block();
+        assertThat(cree.utilisateur().getRole()).isEqualTo(Role.ADMIN);
+        assertThat(cree.pharmacie()).isNull();
+    }
+
+    @Test
+    void uneAdresseAdminNePeutPasInscrireUnePharmacie() {
+        StepVerifier.create(service.inscrire(demandeAvecEmail("pharmacie", "admin@proxymedoc.cm"), new Identite("dev|2", "admin@proxymedoc.cm"), null))
+                .expectErrorMatches(e -> e.getMessage().contains("réservée à l'administration")).verify();
+    }
+
+    @Test
+    void unCompteDejaInscritEstRefuse() {
+        when(utilisateurs.findByKernelSubject("kernel-4")).thenReturn(Mono.just(new Utilisateur()));
+        StepVerifier.create(service.inscrire(demande("patient", null, null), new Identite("kernel-4", "paul@test.cm"), null))
+                .expectErrorMatches(e -> e.getMessage().contains("déjà un profil")).verify();
+    }
+}

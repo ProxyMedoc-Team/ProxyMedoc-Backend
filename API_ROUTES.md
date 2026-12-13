@@ -1,0 +1,894 @@
+# API ProxyMédoc : routes du backend
+
+Référence pour les développeurs du frontend. Elle décrit chaque route : qui peut l'appeler, ce
+qu'elle attend et ce qu'elle renvoie. La documentation interactive (générée depuis le code) est
+disponible sur `http://localhost:8080/swagger-ui.html` quand le backend tourne.
+
+Le document a deux parties :
+
+- **Partie 1 (sections 1 à 9)** : les routes **disponibles aujourd'hui**. C'est ce que le frontend
+  peut appeler maintenant.
+- **Partie 2 (sections 10 à 17)** : les routes **prévues** pour la v1, classées par bloc de
+  fonctionnalités, avec leur état (existe, à modifier, nouvelle) et la correspondance entre les
+  routes actuelles et celles qui les remplacent.
+
+# Partie 1 : routes disponibles aujourd'hui
+
+## Généralités
+
+**URL de base** : `http://localhost:8080` en local. Toutes les routes commencent par `/api`, sauf
+les fichiers envoyés (`/uploads/...`).
+
+**Authentification** : envoyer le jeton reçu à la connexion dans l'en-tête
+
+```
+Authorization: Bearer <token>
+```
+
+**Rôles** : `patient`, `pharmacie` (le pharmacien), `admin`. Dans les tableaux ci-dessous :
+
+| Accès | Signification |
+|---|---|
+| Public | Sans jeton |
+| Connecté | Tout jeton valide, quel que soit le rôle |
+| Patient / Pharmacie / Admin | Jeton d'un compte ayant ce rôle |
+
+Quand une route est « Connecté », le backend filtre selon l'appelant : chacun ne voit que ses
+propres données. On ne passe jamais l'identifiant de l'utilisateur dans la requête : il est lu
+dans le jeton.
+
+**Corps des requêtes** : JSON (`Content-Type: application/json`), sauf les routes marquées
+*multipart* (`multipart/form-data`, pour l'envoi de fichiers).
+
+**Fichiers acceptés** : PDF, JPG, PNG, WEBP. 10 Mo maximum par fichier. Le contenu réel est vérifié
+(un fichier renommé en `.pdf` est refusé).
+
+**Fichiers envoyés** : les URL renvoyées (`photo1Url`, `imageUrl`, `noticeUrl`...) sont relatives,
+par exemple `/uploads/pharmacies/images/abc.jpg`. Les préfixer par l'URL de base.
+
+### Format des erreurs
+
+Toutes les erreurs ont la même forme :
+
+```json
+{
+  "success": false,
+  "status": 400,
+  "message": "La quantité doit être au moins 1",
+  "errors": { "quantite": "La quantité doit être au moins 1" },
+  "timestamp": "2026-12-11T21:14:02.851Z"
+}
+```
+
+`errors` n'apparaît que pour les erreurs de validation des champs (un message par champ).
+`message` est en français et peut être affiché tel quel à l'utilisateur.
+
+| Code | Cas |
+|---|---|
+| 400 | Données invalides, règle métier non respectée |
+| 401 | Pas de jeton, jeton expiré ou invalide, mauvais identifiants |
+| 403 | Rôle insuffisant, ou ressource d'un autre utilisateur |
+| 404 | Introuvable (ou invisible pour l'appelant) |
+| 409 | Changement de statut interdit (ex. annuler une réservation déjà refusée) |
+| 413 | Fichier trop volumineux |
+| 503 | Service externe indisponible (service d'identité) |
+
+---
+
+## 1. Authentification `/api/auth`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| POST | `/api/auth/login` | Public | Connexion |
+| POST | `/api/auth/register` | Public | Inscription patient ou pharmacien |
+| GET | `/api/auth/me` | Connecté | Profil de l'utilisateur connecté |
+
+### POST `/api/auth/login`
+
+```json
+{ "email": "patient@test.cm", "password": "MotDePasse123" }
+```
+
+Réponse 200 :
+
+```json
+{
+  "success": true,
+  "message": "Connexion réussie",
+  "token": "eyJhbGciOi...",
+  "refreshToken": null,
+  "type": "Bearer",
+  "user": { "id": 1, "role": "patient", "name": "E2E Patient", "email": "patient@test.cm" },
+  "profilRequis": false
+}
+```
+
+> **Nouveau** : avec le Kernel Yowyob, un compte peut exister sans profil ProxyMédoc (compte créé
+> sur une autre application Yowyob). Dans ce cas `user` vaut `null` et `profilRequis` vaut `true` :
+> rediriger vers le formulaire d'inscription, puis appeler `POST /api/auth/register` **avec le
+> jeton** reçu (le compte n'est pas recréé, seul le profil l'est).
+
+Erreurs : 400 si un champ manque, 401 si les identifiants sont faux.
+
+### POST `/api/auth/register`
+
+Deux formats acceptés.
+
+**JSON** (patient, ou pharmacien sans documents) :
+
+```json
+{
+  "role": "patient",
+  "nom": "Mbarga",
+  "prenom": "Paul",
+  "email": "paul@test.cm",
+  "phone": "690000000",
+  "password": "MotDePasse123"
+}
+```
+
+**Multipart** (pharmacien avec documents) : mêmes champs texte, plus les fichiers.
+
+| Champ | Obligatoire | Description |
+|---|---|---|
+| `role` | non | `patient` (défaut) ou `pharmacie` |
+| `nom` (ou `name`) | oui | Nom |
+| `prenom` | non | Prénom |
+| `email` | oui | Adresse e-mail (unique) |
+| `phone` | non | Téléphone |
+| `password` | oui* | 8 caractères minimum (*inutile si on envoie un jeton, voir `profilRequis`) |
+| `pharmacyName` | pharmacie | Nom de la pharmacie |
+| `pharmacyPhone` | non | Téléphone de la pharmacie |
+| `licence` | non | Numéro de licence |
+| `rue`, `quartier`, `ville`, `pointRepere`, `adresse` | non | Adresse |
+| `latitude`, `longitude` | non | Position ; doit être au Cameroun |
+| `horaires` | non | Ex. `Lun-Sam: 08h-20h` |
+| `estDeGarde` | non | `true` / `false` |
+| `contact` | non | Contact libre |
+| `agrementMinsante` | non | Fichier : agrément du ministère de la Santé |
+| `fichierRc` | non | Fichier : registre de commerce |
+| `pharmacyImages` | non | Fichiers : jusqu'à 3 photos (champ répété) |
+
+Réponse 200 : même forme que la connexion, plus pour un pharmacien :
+
+```json
+"pharmacy": { "id": 5, "photo1Url": "/uploads/...", "photo2Url": null, "photo3Url": null }
+```
+
+La pharmacie est créée **en attente** : elle n'apparaît pour les patients qu'après validation par
+un admin. Les admins reçoivent une notification.
+
+Le rôle `admin` ne peut pas être demandé : les comptes admin sont les adresses configurées côté
+serveur (`ADMIN_EMAILS`).
+
+Erreurs : 400 (`Email déjà utilisé`, `Rôle invalide`, `La pharmacie doit être située au Cameroun`,
+mot de passe trop court...).
+
+### GET `/api/auth/me`
+
+```json
+{
+  "success": true,
+  "user": { "id": 1, "role": "patient", "name": "E2E Patient", "email": "patient@test.cm" },
+  "profilRequis": false,
+  "email": "patient@test.cm"
+}
+```
+
+---
+
+## 2. Pharmacies `/api/pharmacies`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/api/pharmacies` | Public | Liste (admin : toutes ; autres : validées) |
+| GET | `/api/pharmacies/validated` | Public | Pharmacies validées |
+| GET | `/api/pharmacies/with-stocks` | Public | Pharmacies validées avec leur catalogue |
+| GET | `/api/pharmacies/{id}` | Public | Fiche d'une pharmacie |
+| GET | `/api/pharmacies/{id}/details` | Public | Fiche avec catalogue |
+| GET | `/api/pharmacies/{id}/itineraire?lat=&lon=` | Public | Itinéraire depuis une position |
+| GET | `/api/pharmacies/search?q=&lat=&lon=` | Public | Recherche d'un médicament dans les pharmacies |
+| PATCH | `/api/pharmacies/{id}/status` | Admin | Valider, suspendre, rejeter |
+| GET | `/api/pharmacies/me` | Pharmacie | Ma pharmacie (avec catalogue) |
+| PUT | `/api/pharmacies/me` | Pharmacie | Modifier ma pharmacie |
+| PUT | `/api/pharmacies/me/photos` | Pharmacie | Photos (*multipart*) |
+
+Une pharmacie non validée n'est visible que par son pharmacien et par l'admin (404 pour les autres).
+
+### Fiche pharmacie (`/api/pharmacies`, `/validated`, `/{id}`)
+
+```json
+{
+  "id": 1,
+  "nom": "Pharmacie du Palais",
+  "adresse": "Etoudi, Yaoundé",
+  "latitude": 3.9137422,
+  "longitude": 11.5255433,
+  "telephone": "+237 2 22 21 22 58",
+  "statut": "VALIDEE",
+  "horaires": "Lun-Sam: 08h-21h, Dim: Fermé",
+  "estDeGarde": true,
+  "numeroLicence": null,
+  "scoreIa": null,
+  "contact": null,
+  "photo1Url": null, "photo2Url": null, "photo3Url": null,
+  "fichierRc": null,
+  "agrementMinsante": null
+}
+```
+
+`statut` : `EN_ATTENTE`, `VALIDEE`, `SUSPENDUE`, `REJETEE`. `fichierRc` et `agrementMinsante` ne
+sont remplis que pour l'admin.
+
+### Pharmacie avec catalogue (`/with-stocks`, `/{id}/details`, `/me`)
+
+Format historique, différent de la fiche ci-dessus (noms de champs conservés pour le frontend
+existant) :
+
+```json
+{
+  "id": 1,
+  "nom": "Pharmacie du Palais",
+  "adresse": "Etoudi, Yaoundé",
+  "rue": null, "quartier": null, "ville": "Yaoundé", "pointRepere": null,
+  "adresseComplete": "Etoudi, Yaoundé",
+  "telephone": "+237 2 22 21 22 58",
+  "horaires": "Lun-Sam: 08h-21h, Dim: Fermé",
+  "garde": true,
+  "statut": "active",
+  "score_ia": 0,
+  "latitude": 3.9137422,
+  "longitude": 11.5255433,
+  "contact": null,
+  "licence": null,
+  "photo1Url": null, "photo2Url": null, "photo3Url": null,
+  "images": [],
+  "meds": [ { "...": "voir « Médicament vendu » ci-dessous" } ]
+}
+```
+
+Ici `statut` vaut `active`, `attente`, `suspendue` ou `rejetee`.
+
+**Médicament vendu** (élément de `meds`) :
+
+```json
+{
+  "id": 3,
+  "nom": "Paracétamol",
+  "denomination": "Paracétamol",
+  "prix": 250.0,
+  "stock": 100,
+  "dispo": true,
+  "description": "Analgesique courant.",
+  "image": null, "imageUrl": null, "noticeUrl": null,
+  "categorie": "analgesique",
+  "formeGalenique": "comprime",
+  "dosage": "500mg",
+  "exigeOrdonnance": false
+}
+```
+
+### GET `/api/pharmacies/search?q=paracetamol 500&lat=3.87&lon=11.52`
+
+Recherche d'un médicament dans toutes les pharmacies validées qui l'ont en stock. Insensible aux
+accents et à la casse ; un dosage dans `q` (`500`, `500mg`) est pris en compte. `lat` et `lon`
+sont facultatifs. Sans position, ou avec une position hors du Cameroun, pas de classement par
+distance. Sans `q`, la réponse est une liste vide.
+
+Réponse : liste d'offres, la meilleure en premier (dosage exact, puis 50 % distance / 50 % prix).
+
+```json
+[
+  {
+    "pharmacieId": 1,
+    "pharmacieNom": "Pharmacie du Palais",
+    "adresse": "Etoudi, Yaoundé",
+    "adresseComplete": "Etoudi, Yaoundé",
+    "pointRepere": null,
+    "telephone": "+237 2 22 21 22 58",
+    "horaires": "Lun-Sam: 08h-21h, Dim: Fermé",
+    "garde": true,
+    "statut": "active",
+    "score_ia": 0,
+    "latitude": 3.9137422,
+    "longitude": 11.5255433,
+    "images": [],
+    "distance": 4.9,
+    "distanceSource": "haversine",
+    "dosageMatch": true,
+    "prix": 250.0,
+    "score": 0.35,
+    "med": { "...": "Médicament vendu" }
+  }
+]
+```
+
+`distance` est en kilomètres. `distanceSource` : `ors` (distance par la route), `haversine` (à vol
+d'oiseau) ou `none` (pas de position : `distance` vaut alors 0). `score` va de 0 à 1 : **plus il
+est bas, meilleure est l'offre**. `dosageMatch` indique que le dosage demandé correspond.
+
+### GET `/api/pharmacies/{id}/itineraire?lat=3.87&lon=11.52`
+
+```json
+{ "geometry": [[3.87, 11.52], [3.871, 11.523], [3.9137, 11.5255]], "distanceKm": 4.2, "durationMin": 11, "source": "ors" }
+```
+
+`geometry` est une liste de points `[latitude, longitude]` à tracer sur la carte. Si le calcul
+d'itinéraire est indisponible (pas de clé OpenRouteService côté serveur, quota, réseau),
+`source` vaut `fallback` : `geometry` contient seulement le départ et l'arrivée (ligne droite),
+et `distanceKm` / `durationMin` valent `null`.
+
+Erreurs : 400 si la position est hors du Cameroun, 404 si la position de la pharmacie est inconnue.
+
+### PATCH `/api/pharmacies/{id}/status` (admin)
+
+```json
+{ "statut": "VALIDEE", "motif": "Documents conformes" }
+```
+
+`statut` : `VALIDEE`, `SUSPENDUE`, `REJETEE`, `EN_ATTENTE`. `motif` facultatif (255 caractères
+max). La pharmacie est notifiée.
+
+Réponse : `{ "success": true, "message": "Statut mis à jour", "pharmacy": { pharmacie avec catalogue } }`
+
+### PUT `/api/pharmacies/me` (pharmacien)
+
+Tous les champs sont facultatifs : absent ou `null` = inchangé, texte vide = effacé.
+
+```json
+{
+  "nom": "Pharmacie du Palais",
+  "rue": "Rue 1", "quartier": "Etoudi", "ville": "Yaoundé", "pointRepere": "Face au marché",
+  "adresse": "...",
+  "telephone": "...", "contact": "...", "numeroLicence": "...",
+  "horaires": "Lun-Sam: 08h-21h",
+  "latitude": 3.91, "longitude": 11.52,
+  "estDeGarde": true
+}
+```
+
+Réponse : `{ "success": true, "message": "...", "pharmacy": { pharmacie avec catalogue } }`
+
+### PUT `/api/pharmacies/me/photos` (pharmacien, *multipart*)
+
+| Champ | Description |
+|---|---|
+| `photo1`, `photo2`, `photo3` | Fichier : remplace la photo de cet emplacement |
+| `supprimer` | Numéro d'emplacement à vider (`1`, `2` ou `3`), champ répétable |
+
+Réponse : même forme que `PUT /api/pharmacies/me`.
+
+---
+
+## 3. Médicaments et stock `/api/medicaments`
+
+Chaque pharmacie a son propre catalogue : un médicament appartient à une seule pharmacie, avec son
+prix et son stock.
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/api/medicaments` | Public | Tous les médicaments, ou `?pharmacieId=` |
+| GET | `/api/medicaments/{id}` | Public | Fiche d'un médicament |
+| GET | `/api/medicaments/search-advanced?q=` | Public | Suggestions pendant la saisie |
+| POST | `/api/medicaments` | Pharmacie | Ajouter à mon catalogue |
+| POST | `/api/medicaments/with-files` | Pharmacie | Ajouter avec photo et notice (*multipart*) |
+| PUT | `/api/medicaments/{id}` | Pharmacie, Admin | Modifier la fiche |
+| PUT | `/api/medicaments/{id}/stock` | Pharmacie | Stock, prix, seuil d'alerte |
+| DELETE | `/api/medicaments/{id}/stock` | Pharmacie | Retirer de mon catalogue |
+
+Un pharmacien ne peut modifier que les médicaments de sa pharmacie (403 sinon).
+
+### Fiche médicament (GET, POST, PUT)
+
+```json
+{
+  "id": 3,
+  "denomination": "Paracétamol",
+  "categorie": "analgesique",
+  "description": "Analgesique courant.",
+  "prixUnitaire": null,
+  "formeGalenique": "comprime",
+  "dosage": "500mg",
+  "exigeOrdonnance": false,
+  "imageUrl": null,
+  "noticeUrl": null,
+  "pharmacieId": 1,
+  "pharmacieNom": "Pharmacie du Palais"
+}
+```
+
+Le prix et le stock sont dans le catalogue de la pharmacie (`/api/pharmacies/{id}/details`).
+
+### POST `/api/medicaments` et PUT `/api/medicaments/{id}`
+
+```json
+{
+  "denomination": "Paracétamol",
+  "prixUnitaire": 500,
+  "categorie": "analgesique",
+  "description": "...",
+  "formeGalenique": "comprimé",
+  "dosage": "500mg",
+  "exigeOrdonnance": false,
+  "imageUrl": null,
+  "noticeUrl": null
+}
+```
+
+`denomination` et `prixUnitaire` (≥ 0) sont obligatoires. La création ajoute le médicament au
+catalogue de la pharmacie du pharmacien connecté, à ce prix, avec un stock de 0.
+
+### POST `/api/medicaments/with-files` (*multipart*)
+
+Champs texte : `denomination`, `categorie`, `description`, `formeGalenique`, `dosage`,
+`exigeOrdonnance` (`true`/`false`), `prixUnitaire`, `stock`. Fichiers : `photo`, `notice`.
+
+### PUT `/api/medicaments/{id}/stock`
+
+```json
+{ "quantiteDisponible": 10, "prixUnitaire": 450, "seuilAlerte": 3 }
+```
+
+Champs facultatifs (absent = inchangé), valeurs positives. `seuilAlerte` est enregistré mais ne
+déclenche pas encore de notification.
+
+Réponse : `{ "success": true, "stock": 10 }`
+
+### DELETE `/api/medicaments/{id}/stock`
+
+Réponse 204, sans corps. La fiche est conservée si des réservations y font référence (historique).
+
+### GET `/api/medicaments/search-advanced?q=parac`
+
+```json
+[ { "id": 3, "denomination": "Paracétamol", "categorie": "analgesique", "dosage": "500mg", "formeGalenique": "comprime" } ]
+```
+
+400 si `q` est vide.
+
+---
+
+## 4. Réservations `/api/reservations`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/api/reservations` | Connecté | Patient : les siennes ; pharmacien : celles de sa pharmacie ; admin : toutes |
+| POST | `/api/reservations` | Patient | Réserver |
+| PATCH | `/api/reservations/{id}/statut` | Connecté | Valider, refuser, annuler |
+
+### POST `/api/reservations`
+
+```json
+{ "medicamentId": 3, "pharmacieId": 1, "quantite": 2, "dateExpiration": "2026-12-20" }
+```
+
+| Champ | Règle |
+|---|---|
+| `medicamentId`, `pharmacieId` | Obligatoires |
+| `quantite` | 1 à 100, et pas plus que le stock disponible |
+| `dateExpiration` | Facultative : défaut dans 7 jours, 30 jours maximum |
+
+La pharmacie est notifiée.
+
+### Réservation (réponse)
+
+```json
+{
+  "id": 7,
+  "patientId": 1,
+  "medicamentId": 3,
+  "pharmacieId": 1,
+  "quantite": 2,
+  "dateReservation": "2026-12-11",
+  "dateExpiration": "2026-12-18",
+  "statut": "EN_ATTENTE",
+  "motifRefus": null,
+  "medicamentNom": "Paracétamol",
+  "pharmacieNom": "Pharmacie du Palais",
+  "patientNom": "E2E Patient"
+}
+```
+
+### PATCH `/api/reservations/{id}/statut`
+
+```json
+{ "statut": "REFUSEE", "motif": "Rupture de stock" }
+```
+
+| Statut demandé | Qui | Depuis |
+|---|---|---|
+| `VALIDE` | Pharmacie concernée | `EN_ATTENTE` |
+| `REFUSEE` (motif obligatoire) | Pharmacie concernée | `EN_ATTENTE` |
+| `ANNULEE` | Patient | `EN_ATTENTE` ou `VALIDE` |
+
+`EXPIREE` est posé automatiquement (au démarrage puis chaque nuit à 1 h) quand la date
+d'expiration est dépassée ; le patient est notifié.
+Transition interdite : 409. Mauvais acteur : 403. L'autre partie est notifiée.
+
+---
+
+## 5. Ordonnances `/api/ordonnances`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| POST | `/api/ordonnances` | Patient | Envoyer une ordonnance à une pharmacie (*multipart*) |
+| GET | `/api/ordonnances` | Connecté | Patient : les siennes ; pharmacien : celles reçues |
+| GET | `/api/ordonnances/{id}` | Connecté | Une ordonnance |
+| GET | `/api/ordonnances/{id}/fichier` | Connecté | Télécharger le fichier |
+| PATCH | `/api/ordonnances/{id}/statut` | Connecté | Traiter ou annuler |
+
+Seuls le patient et la pharmacie destinataire y ont accès. L'admin n'y a pas accès (données
+médicales). Les fichiers d'ordonnance ne sont jamais servis par `/uploads`.
+
+### POST `/api/ordonnances` (*multipart*)
+
+| Champ | Description |
+|---|---|
+| `pharmacieId` | Pharmacie destinataire (validée) |
+| `fichier` | PDF, JPG, PNG ou WEBP, 10 Mo max |
+
+### Ordonnance (réponse)
+
+```json
+{
+  "id": 4,
+  "dateEnvoi": "2026-12-11T22:14:03",
+  "statut": "EN_ATTENTE",
+  "commentairePharmacie": null,
+  "fichierDisponible": true,
+  "patientId": 1,
+  "patientNom": "E2E Patient",
+  "pharmacieId": 1,
+  "pharmacieNom": "Pharmacie du Palais"
+}
+```
+
+### GET `/api/ordonnances/{id}/fichier`
+
+Renvoie le fichier lui-même (`application/pdf`, `image/jpeg`...), pas du JSON. Avec `fetch`, lire
+la réponse en `blob()` puis l'ouvrir avec `URL.createObjectURL`.
+
+### PATCH `/api/ordonnances/{id}/statut`
+
+```json
+{ "statut": "VALIDEE", "motif": "Disponible demain matin" }
+```
+
+| Statut demandé | Qui | Depuis |
+|---|---|---|
+| `VALIDEE` | Pharmacie | `EN_ATTENTE` |
+| `REFUSEE` (motif obligatoire) | Pharmacie | `EN_ATTENTE` |
+| `PRETE` | Pharmacie | `VALIDEE` |
+| `ANNULEE` | Patient | `EN_ATTENTE` ou `VALIDEE` |
+
+`motif` devient `commentairePharmacie`. L'autre partie est notifiée.
+
+---
+
+## 6. Notifications `/api/notifications`
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/api/notifications/me` | Connecté | Mes notifications, les plus récentes d'abord |
+| GET | `/api/notifications/me/non-lues` | Connecté | Nombre de non lues : `{ "count": 3 }` |
+| PATCH | `/api/notifications/{id}/lue` | Connecté | Marquer une notification lue : `{ "success": true }` |
+| PATCH | `/api/notifications/me/lues` | Connecté | Tout marquer lu : `{ "success": true, "count": 3 }` |
+
+```json
+{
+  "id": 12,
+  "message": "Votre réservation de Paracétamol a été validée.",
+  "type": "RESERVATION",
+  "dateEnvoi": "2026-12-11T22:14:03",
+  "estLue": false,
+  "destinataireId": 1
+}
+```
+
+`type` : `RESERVATION`, `ORDONNANCE`, `RUPTURE_STOCK`, `DISPONIBILITE`, `COMPTE`, `ADMIN`.
+
+---
+
+## 7. Administration `/api/admin`
+
+### GET `/api/admin/stats` (admin)
+
+```json
+{
+  "patients": 4,
+  "pharmaciens": 2,
+  "pharmacies": { "total": 5, "enAttente": 1, "validees": 4, "suspendues": 0, "rejetees": 0 },
+  "searches30d": 37,
+  "reservations30d": 9
+}
+```
+
+---
+
+## 8. Géocodage `/api/geo` (Cameroun uniquement)
+
+| Méthode | Route | Accès | Rôle |
+|---|---|---|---|
+| GET | `/api/geo/recherche?q=Nlongkak&lat=&lon=` | Public | Lieux correspondant au texte |
+| GET | `/api/geo/inverse?lat=&lon=` | Public | Description d'une position |
+
+`/recherche` : `[ { "label": "Nlongkak, Yaoundé", "lat": 3.88, "lon": 11.52 } ]` (`lat`/`lon`
+facultatifs, pour privilégier les lieux proches).
+
+`/inverse` : `{ "auCameroun": true, "label": "Nlongkak, Yaoundé" }` (`label` peut être `null`).
+
+---
+
+## 9. Fichiers `/uploads/...`
+
+| Chemin | Accès |
+|---|---|
+| `/uploads/pharmacies/images/...`, `/uploads/medicaments/...` | Public |
+| `/uploads/pharmacies/documents/...` (agrément, RC) | Admin, avec jeton |
+| `/uploads/ordonnances/...` | Jamais : passer par `GET /api/ordonnances/{id}/fichier` |
+
+Les documents légaux demandent le jeton : un simple `<a href>` ne suffit pas, il faut les
+télécharger avec `fetch` et l'en-tête `Authorization`.
+
+---
+
+## Changements par rapport à l'ancien backend
+
+Routes retirées (aucune n'était utilisée par le frontend), et leur remplacement :
+
+| Ancienne route | À utiliser |
+|---|---|
+| `/api/commandes` (toutes) | Supprimées : les réservations remplacent les commandes |
+| `GET /api/medicaments/search`, `search-by-category`, `search-by-dosage`, `search-by-forme`, `category/{c}`, `price-range`, `requires-prescription` | `GET /api/pharmacies/search` et `GET /api/medicaments/search-advanced` |
+| `GET /api/pharmacies/search/name`, `search/nearby` | `GET /api/pharmacies/search` |
+| `GET /api/reservations/patient/{id}` | `GET /api/reservations` |
+| `GET /api/notifications/user/{id}`, `POST /api/notifications` | `GET /api/notifications/me` (les notifications sont créées par le backend) |
+| `POST /api/pharmacies` | `POST /api/auth/register` avec `role=pharmacie` |
+| `PUT /api/ordonnances/{id}/validate` | `PATCH /api/ordonnances/{id}/statut` |
+
+Autres changements :
+
+- La réponse de connexion peut contenir `user: null` et `profilRequis: true` (voir
+  `POST /api/auth/login`).
+- La connexion passe par le Kernel Yowyob. En développement (sans clé Kernel), le backend utilise
+  des comptes locaux : même API, même format de réponse.
+- Il n'y a plus de compte admin créé par mot de passe : un admin est une adresse listée dans
+  `ADMIN_EMAILS` côté serveur, qui s'inscrit ou se connecte normalement.
+
+<!-- ROUTES-PREVUES:DEBUT -->
+---
+
+# Partie 2 : routes prévues (v1, en cours de développement)
+
+> **Attention, frontend** : les routes marquées *nouvelle* ou **à modifier** ne sont **pas encore
+> disponibles** (ou pas encore sous cette forme). Tant qu'elles ne sont pas livrées, continuer
+> d'utiliser les routes de la partie 1. Les chemins et les corps sont des propositions : ils peuvent
+> encore bouger pendant que chaque lot écrit ses contrats d'API. Détail des règles métier :
+> `docs/ProxyMedoc_Fonctionnalites_Backend.pdf` (l'identifiant, par exemple RES-04, renvoie à la
+> fonctionnalité).
+
+## Règles communes aux nouvelles routes
+
+- **Rôles** : `patient`, `medecin` (habilité), `titulaire` (pharmacien responsable de l'officine),
+  `preparateur`, `admin`, `auditeur`. Dans les tableaux, **Officine** = titulaire ou préparateur
+  de l'officine du contexte actif (voir `POST /api/auth/contexte`).
+- **Listes** : `?page=0&taille=20&tri=champ,asc` ; réponse `{ "contenu": [], "page", "taille", "total" }`.
+- **Commandes** (POST, PUT, PATCH, DELETE) : en-tête `Idempotency-Key: <uuid>`, un par action. Si la
+  requête est renvoyée avec la même clé (réseau coupé), le backend renvoie la même réponse sans
+  refaire l'action.
+- **Changements de statut** : une route par action (`/accepter`, `/refuser`…), jamais un statut libre.
+  Envoyer la `version` lue ; si l'objet a changé entre-temps, le backend répond **409** : relire puis
+  réessayer.
+- **Erreurs** : même format que la partie 1. Codes : 400 données invalides · 401 non connecté ·
+  403 rôle insuffisant · 404 introuvable **ou objet d'un autre utilisateur** · 409 transition interdite
+  ou conflit · 413 fichier trop gros · 415 type de fichier refusé.
+- **Montants** : en XAF, nombres entiers.
+- **Stock public** : jamais de quantité exacte, seulement un indicateur (`DISPONIBLE`, `STOCK_FAIBLE`,
+  `RUPTURE`) avec la date de mise à jour.
+
+État : *existe* = déjà disponible, inchangé · **à modifier** = disponible mais va changer ·
+*nouvelle* = à créer.
+
+## 10. Bloc 1 · Comptes, rôles et droits
+
+| Méthode | Route | Accès | Corps / remarque | ID | État |
+|---|---|---|---|---|---|
+| POST | `/api/auth/register` | Public | envoie le code OTP | IDN-01 | **à modifier** |
+| POST | `/api/auth/verify` | Public | { contact, code } | IDN-01 | nouvelle |
+| POST | `/api/auth/verify/renvoyer` | Public |  | IDN-01 | nouvelle |
+| POST | `/api/auth/login` | Public |  | IDN-02 | existe |
+| POST | `/api/auth/refresh` | Public | { refreshToken } | IDN-02 | nouvelle |
+| POST | `/api/auth/logout` | Connecté |  | IDN-02 | nouvelle |
+| GET | `/api/auth/me` | Connecté |  | IDN-02 | existe |
+| GET | `/api/patients/me` | Patient |  | IDN-03 | nouvelle |
+| PUT | `/api/patients/me` | Patient |  | IDN-03 | nouvelle |
+| POST | `/api/habilitations` | Connecté | multipart : type, numéro, pièces | IDN-04 | nouvelle |
+| GET | `/api/habilitations/me` | Connecté |  | IDN-04 | nouvelle |
+| GET | `/api/admin/habilitations?statut=` | Admin |  | IDN-05 | nouvelle |
+| POST | `/api/admin/habilitations/{id}/valider` | Admin | { dateExpiration } | IDN-05 | nouvelle |
+| POST | `/api/admin/habilitations/{id}/rejeter` | Admin | { motif } | IDN-05 | nouvelle |
+| POST | `/api/admin/habilitations/{id}/suspendre` | Admin | { motif } | IDN-05 | nouvelle |
+| POST | `/api/admin/habilitations/{id}/reactiver` | Admin |  | IDN-05 | nouvelle |
+| GET | `/api/officine/personnel` | Titulaire |  | IDN-06 | nouvelle |
+| POST | `/api/officine/personnel` | Titulaire | invitation { email, role } | IDN-06 | nouvelle |
+| DELETE | `/api/officine/personnel/{id}` | Titulaire |  | IDN-06 | nouvelle |
+| GET | `/api/auth/contextes` | Connecté | patient + officines du compte | IDN-08 | nouvelle |
+| POST | `/api/auth/contexte` | Connecté | { pharmacieId \| null } | IDN-08 | nouvelle |
+| POST | `/api/pharmacies` | Connecté | multipart : fiche + agrément + RCCM | PHA-01 | nouvelle |
+| GET | `/api/admin/pharmacies?statut=` | Admin |  | PHA-02 | nouvelle |
+| POST | `/api/admin/pharmacies/{id}/valider` | Admin |  | PHA-02 | nouvelle |
+| POST | `/api/admin/pharmacies/{id}/rejeter` | Admin | { motif } | PHA-02 | nouvelle |
+| POST | `/api/admin/pharmacies/{id}/suspendre` | Admin | { motif } | PHA-02 | nouvelle |
+| POST | `/api/admin/pharmacies/{id}/rouvrir` | Admin |  | PHA-02 | nouvelle |
+
+Sans route : 
+- IDN-07 : Pas de route : composant interne appelé par tous les blocs.
+
+## 11. Bloc 2 · Catalogue, stock et recherche
+
+| Méthode | Route | Accès | Corps / remarque | ID | État |
+|---|---|---|---|---|---|
+| GET | `/api/referentiel?q=&page=&taille=` | Public |  | REF-01 | nouvelle |
+| GET | `/api/referentiel/{id}` | Public |  | REF-01 | nouvelle |
+| POST | `/api/referentiel/propositions` | Titulaire |  | REF-02 | nouvelle |
+| GET | `/api/admin/referentiel/propositions` | Admin |  | REF-02 | nouvelle |
+| POST | `/api/admin/referentiel/propositions/{id}/publier` | Admin | { source, version, dateEffet } | REF-02 | nouvelle |
+| POST | `/api/admin/referentiel/propositions/{id}/rejeter` | Admin | { motif } | REF-02 | nouvelle |
+| GET | `/api/referentiel/suggestions?q=` | Public | 10 résultats max | REF-03 | nouvelle |
+| GET | `/api/officine/offres?page=` | Officine |  | STK-01 | nouvelle |
+| POST | `/api/officine/offres` | Titulaire | { referentielId, prix, publiee, delivrable, seuilAlerte } | STK-01 | nouvelle |
+| PUT | `/api/officine/offres/{id}` | Titulaire | prix, publiée, délivrable, seuil | STK-01 | nouvelle |
+| POST | `/api/officine/offres/{id}/mouvements` | Officine | { type, quantite, motif } | STK-02 | nouvelle |
+| GET | `/api/officine/offres/{id}/mouvements` | Officine |  | STK-02 | nouvelle |
+| GET | `/api/officine/stock?sousSeuil=` | Officine | physique, bloqué, disponible | STK-02 | nouvelle |
+| GET | `/api/pharmacies/{id}/offres` | Public | indicateur + prix + date de mise à jour | STK-04 | nouvelle |
+| POST | `/api/officine/offres/{id}/desactiver` | Titulaire |  | STK-05 | nouvelle |
+| POST | `/api/officine/offres/{id}/reactiver` | Titulaire |  | STK-05 | nouvelle |
+| GET | `/api/pharmacies` | Public | validées seulement | PHA-03 | existe |
+| GET | `/api/pharmacies/{id}` | Public | + état ouvert / fermé / de garde | PHA-03 | **à modifier** |
+| GET | `/api/pharmacies/me` | Officine |  | PHA-03 | existe |
+| PUT | `/api/pharmacies/me` | Titulaire |  | PHA-03 | existe |
+| PUT | `/api/pharmacies/me/photos` | Titulaire | multipart | PHA-03 | existe |
+| GET | `/api/pharmacies/{id}/horaires` | Public |  | PHA-04 | nouvelle |
+| GET | `/api/pharmacies/de-garde?date=` | Public |  | PHA-04 | nouvelle |
+| PUT | `/api/officine/horaires` | Titulaire | semaine + exceptions | PHA-04 | nouvelle |
+| POST | `/api/officine/gardes` | Titulaire | { debut, fin } | PHA-04 | nouvelle |
+| POST | `/api/admin/gardes/{id}/valider` | Admin |  | PHA-04 | nouvelle |
+| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } | PHA-04 | nouvelle |
+| GET | `/api/recherche?q=&lat=&lon=` | Public | remplace /api/pharmacies/search | REC-01 | nouvelle |
+| GET | `/api/recherche?…&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public |  | REC-02 | nouvelle |
+| GET | `/api/geo/recherche?q=` | Public | choisir un quartier | REC-02 | existe |
+| GET | `/api/geo/inverse?lat=&lon=` | Public |  | REC-02 | existe |
+| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=` | Patient |  | REC-03 | nouvelle |
+| GET | `/api/pharmacies/{id}/itineraire?lat=&lon=` | Public |  | REC-04 | existe |
+
+Sans route : 
+- REF-04 : Pas de route : données chargées au démarrage (DEMO_DATA_ENABLED).
+- STK-03 : Pas de route propre : champ seuilAlerte de STK-01 ; l'alerte part par le bloc 5.
+
+## 12. Bloc 3 · Ordonnances
+
+| Méthode | Route | Accès | Corps / remarque | ID | État |
+|---|---|---|---|---|---|
+| POST | `/api/prescriptions` | Médecin | { patientId } | ORD-01 | nouvelle |
+| PUT | `/api/prescriptions/{id}/lignes` | Médecin | brouillon uniquement | ORD-01 | nouvelle |
+| DELETE | `/api/prescriptions/{id}` | Médecin | brouillon uniquement | ORD-01 | nouvelle |
+| POST | `/api/prescriptions/{id}/emettre` | Médecin |  | ORD-02 | nouvelle |
+| GET | `/api/prescriptions?statut=&page=` | Patient, Médecin, Officine | filtré selon le rôle | ORD-03 | nouvelle |
+| GET | `/api/prescriptions/{id}` | Patient, Médecin, Officine | avec reliquat par ligne | ORD-03 | nouvelle |
+| POST | `/api/prescriptions/{id}/annuler` | Médecin | { motif } | ORD-04 | nouvelle |
+| POST | `/api/prescriptions/{id}/remplacer` | Médecin | renvoie le nouveau brouillon | ORD-05 | nouvelle |
+| POST | `/api/prescriptions/{id}/partages` | Patient | { pharmacieId } | PAR-01 | nouvelle |
+| DELETE | `/api/prescriptions/{id}/partages/actif` | Patient | révoquer | PAR-02 | nouvelle |
+| POST | `/api/prescriptions/{id}/partages/transferer` | Patient | { pharmacieId } | PAR-02 | nouvelle |
+| POST | `/api/ordonnances-papier` | Patient | multipart { fichier, pharmacieId } ; remplace POST /api/ordonnances | PAP-01 | nouvelle |
+| GET | `/api/ordonnances-papier?page=` | Patient, Officine |  | PAP-01 | nouvelle |
+| GET | `/api/ordonnances-papier/{id}` | Patient, Officine |  | PAP-01 | nouvelle |
+| GET | `/api/ordonnances-papier/{id}/fichier` | Patient, Officine | lien à durée limitée (TEC-03) | PAP-01 | nouvelle |
+| POST | `/api/ordonnances-papier/{id}/verification` | Titulaire | { resultat, motif } | PAP-02 | nouvelle |
+| POST | `/api/ordonnances-papier/{id}/transcription` | Titulaire | { lignes[] } | PAP-03 | nouvelle |
+
+Sans route : 
+- ORD-06 : Pas de route : tâche planifiée.
+- ORD-07 : Pas de route propre : prescrit, délivré, engagé et reliquat sont renvoyés par GET /api/prescriptions/{id}.
+- PAR-03 : Pas de route : automatique (tâche planifiée et délivrance).
+
+## 13. Bloc 4 · Réservation, délivrance et reçu
+
+| Méthode | Route | Accès | Corps / remarque | ID | État |
+|---|---|---|---|---|---|
+| POST | `/api/reservations` | Patient | { pharmacieId, lignes[], dateLimite, prescriptionId? } | RES-01 | **à modifier** |
+| POST | `/api/reservations/{id}/accepter` | Officine | { version, dateRetrait } | RES-02 | nouvelle |
+| POST | `/api/reservations/{id}/refuser` | Officine | { version, motif } | RES-02 | nouvelle |
+| POST | `/api/reservations/{id}/preparer` | Officine | { version } | RES-03 | nouvelle |
+| POST | `/api/reservations/{id}/prete` | Officine | { version } | RES-03 | nouvelle |
+| POST | `/api/reservations/{id}/delivrer` | Titulaire | { version, codeRetrait, lignes[], reglement } | RES-04 | nouvelle |
+| POST | `/api/reservations/{id}/annuler` | Patient | { version } | RES-05 | nouvelle |
+| POST | `/api/reservations/{id}/reorienter` | Patient | { pharmacieId } ; crée une nouvelle demande | RES-06 | nouvelle |
+| GET | `/api/reservations?statut=&page=` | Patient, Officine, Admin | + pagination | RES-07 | **à modifier** |
+| GET | `/api/reservations/{id}` | Patient, Officine | historique ; code de retrait pour le patient | RES-07 | nouvelle |
+| GET | `/api/recus?page=` | Patient, Officine |  | REG-02 | nouvelle |
+| GET | `/api/recus/{id}` | Patient, Officine |  | REG-02 | nouvelle |
+| POST | `/api/recus/{id}/remplacer` | Titulaire | { motif, corrections } | REG-03 | nouvelle |
+| GET | `/api/recus/{id}/pdf` | Patient, Officine |  | REG-04 | nouvelle |
+
+Sans route : 
+- REG-01 : Pas de route propre : objet reglement dans POST /api/reservations/{id}/delivrer.
+
+## 14. Bloc 5 · Notifications et alertes
+
+| Méthode | Route | Accès | Corps / remarque | ID | État |
+|---|---|---|---|---|---|
+| GET | `/api/notifications/me?nonLues=&page=` | Connecté | + pagination et filtre | NOT-02 | **à modifier** |
+| GET | `/api/notifications/me/non-lues` | Connecté | { count } | NOT-02 | existe |
+| PATCH | `/api/notifications/{id}/lue` | Connecté |  | NOT-02 | existe |
+| PATCH | `/api/notifications/me/lues` | Connecté |  | NOT-02 | existe |
+| GET | `/api/notifications/flux` | Connecté | SSE (text/event-stream) | NOT-03 | nouvelle |
+| GET | `/api/alertes` | Patient |  | NOT-04 | nouvelle |
+| POST | `/api/alertes` | Patient | { referentielId, lat, lon, rayon } | NOT-04 | nouvelle |
+| DELETE | `/api/alertes/{id}` | Patient |  | NOT-04 | nouvelle |
+| GET | `/api/reservations/{id}/messages` | Patient, Officine |  | MSG-01 | nouvelle |
+| POST | `/api/reservations/{id}/messages` | Patient, Officine | { texte } | MSG-01 | nouvelle |
+
+Sans route : 
+- NOT-01 : Pas de route : événements internes publiés par les autres blocs.
+
+## 15. Bloc 6 · Traçabilité et socle technique
+
+| Méthode | Route | Accès | Corps / remarque | ID | État |
+|---|---|---|---|---|---|
+| GET | `/api/admin/audit/verification` | Admin, Auditeur | contrôle de la chaîne d'empreintes | AUD-02 | nouvelle |
+| GET | `/api/audit?acteur=&objet=&du=&au=&page=` | Connecté | filtré selon le rôle | AUD-03 | nouvelle |
+| GET | `/api/fichiers/{id}/lien` | Connecté | { url, expireLe } ; les photos publiques restent sous /uploads | TEC-03 | nouvelle |
+| GET | `/actuator/health` | Public | à exposer | TEC-04 | **à modifier** |
+| GET | `/actuator/metrics` | Admin | à exposer | TEC-04 | **à modifier** |
+| GET | `/swagger-ui.html` | Public |  | TEC-06 | existe |
+| GET | `/v3/api-docs` | Public |  | TEC-06 | existe |
+
+Sans route : 
+- AUD-01 : Pas de route : écrit par chaque action.
+- AUD-04 : Pas de route : en-tête Idempotency-Key accepté par tous les POST, PUT, PATCH et DELETE.
+- AUD-05 : Pas de route : automatique.
+- TEC-01 : Pas de route : champ version dans les corps et les réponses ; conflit → 409.
+- TEC-02 : Pas de route : paramètres ?page=&taille=&tri= sur toutes les listes.
+- TEC-05 : Pas de route : script de sauvegarde côté serveur.
+
+## 16. Bloc 7 · Administration et conformité
+
+| Méthode | Route | Accès | Corps / remarque | ID | État |
+|---|---|---|---|---|---|
+| GET | `/api/admin/stats` | Admin | + seuil d'anonymat de 5 | ADM-01 | **à modifier** |
+| GET | `/api/patients/me/export` | Patient | JSON | CNF-01 | nouvelle |
+| POST | `/api/patients/me/effacement` | Patient |  | CNF-02 | nouvelle |
+| GET | `/api/admin/effacements` | Admin |  | CNF-02 | nouvelle |
+| POST | `/api/admin/effacements/{id}/decider` | Admin | { decision, motif } | CNF-02 | nouvelle |
+| GET | `/api/officine/exports/stock.csv` | Titulaire |  | CNF-03 | nouvelle |
+| GET | `/api/officine/exports/recus.csv?du=&au=` | Titulaire |  | CNF-03 | nouvelle |
+| POST | `/api/signalements` | Patient | { pharmacieId, type, offreId?, message } | SIG-01 | nouvelle |
+| GET | `/api/officine/signalements` | Officine |  | SIG-01 | nouvelle |
+| POST | `/api/officine/signalements/{id}/traiter` | Officine | { reponse } | SIG-01 | nouvelle |
+
+## 17. Routes actuelles qui seront remplacées
+
+Elles restent disponibles tant que le frontend n'est pas passé aux nouvelles, puis elles sont supprimées.
+
+| Route actuelle | Nouvelle route | ID |
+|---|---|---|
+| `PATCH /api/pharmacies/{id}/status` | `POST /api/admin/pharmacies/{id}/valider · rejeter · suspendre · rouvrir` | PHA-02 |
+| `GET /api/pharmacies/validated` | `GET /api/pharmacies (ne renvoie que les validées)` | PHA-03 |
+| `GET /api/pharmacies/with-stocks · GET /api/pharmacies/{id}/details` | `GET /api/pharmacies/{id}/offres` | STK-04 |
+| `GET /api/pharmacies/search` | `GET /api/recherche` | REC-01 |
+| `GET /api/medicaments · GET /api/medicaments/{id}` | `GET /api/referentiel · GET /api/referentiel/{id}` | REF-01 |
+| `GET /api/medicaments/search-advanced` | `GET /api/referentiel/suggestions` | REF-03 |
+| `POST /api/medicaments · POST /api/medicaments/with-files` | `POST /api/officine/offres (produit existant) ou POST /api/referentiel/propositions` | STK-01 · REF-02 |
+| `PUT /api/medicaments/{id}` | `POST /api/referentiel/propositions` | REF-02 |
+| `PUT /api/medicaments/{id}/stock` | `PUT /api/officine/offres/{id} (prix, seuil) + POST /api/officine/offres/{id}/mouvements (quantité)` | STK-01 · STK-02 |
+| `DELETE /api/medicaments/{id}/stock` | `POST /api/officine/offres/{id}/desactiver` | STK-05 |
+| `PATCH /api/reservations/{id}/statut` | `POST /api/reservations/{id}/accepter · refuser · preparer · prete · delivrer · annuler` | RES-02 à 05 |
+| `POST · GET /api/ordonnances, GET /api/ordonnances/{id}, /{id}/fichier` | `/api/ordonnances-papier (mêmes opérations)` | PAP-01 |
+| `PATCH /api/ordonnances/{id}/statut` | `POST /api/ordonnances-papier/{id}/verification` | PAP-02 |
+| `GET /uploads/... (fichiers privés)` | `GET /api/fichiers/{id}/lien` | TEC-03 |
+
+Inscription d'une pharmacie : `POST /api/auth/register` avec `role=pharmacie` sera remplacé par une
+inscription normale suivie de `POST /api/pharmacies` (PHA-01).
+<!-- ROUTES-PREVUES:FIN -->
