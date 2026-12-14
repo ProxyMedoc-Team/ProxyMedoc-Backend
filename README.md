@@ -11,16 +11,89 @@ Projet généré par Yowyob Initializr.
 - Persistence: r2dbc
 - Features: postgresql,liquibase,openapi,actuator,kernel-client,docker,github-actions
 
-## Démarrer
+## Démarrer en 5 minutes (développement)
+
+Sans clé Kernel, le backend tourne en **mode développement** : comptes locaux et données de
+démonstration (pharmacies et médicaments à Yaoundé). C'est le mode à utiliser pour travailler.
+
+### Prérequis
+
+- **JDK 21 ou plus** (`java -version`). Maven n'est pas nécessaire : utiliser `./mvnw` (`mvnw.cmd` sous Windows).
+- **PostgreSQL 14 ou plus** installé, **ou** Docker Desktop.
+- Node.js 18+ seulement pour le scénario de bout en bout `scripts/e2e-dev.mjs`.
+
+### 1. Récupérer le code
 
 ```bash
-cp .env.example .env      # puis renseigner DB_PASSWORD, etc. (.env n'est jamais commité)
-mvn test
-mvn spring-boot:run
+git clone https://github.com/nzadensangou/ProxyMedoc-Backend.git
+cd ProxyMedoc-Backend
+git checkout portage-backend        # tant que la branche n'est pas fusionnée dans main
+git checkout -b feature/ma-tache    # travailler sur sa propre branche
 ```
 
-Base : PostgreSQL (`proxymedoc` / `proxymedoc` par défaut). Le schéma est créé par Liquibase
-(`src/main/resources/db/changelog/001-schema-proxymedoc.sql`).
+### 2. Créer le fichier `.env`
+
+```bash
+cp .env.example .env                # Windows PowerShell : Copy-Item .env.example .env
+```
+
+Puis, dans `.env`, renseigner au minimum :
+
+| Variable | Valeur pour le développement |
+|---|---|
+| `DB_PASSWORD` | Mot de passe choisi pour l'utilisateur PostgreSQL `proxymedoc` |
+| `DEV_AUTH_ENABLED` | `true` |
+| `DEV_AUTH_SECRET` | Au moins 32 caractères aléatoires (voir ci-dessous) |
+| `DEMO_DATA_ENABLED` | `true` |
+| `ADMIN_EMAILS` | Ton adresse e-mail : ce compte devient ADMIN à sa première connexion |
+
+Générer un secret : `openssl rand -base64 48`, ou sous PowerShell
+`[Convert]::ToBase64String((1..48 | % { Get-Random -Max 256 }) -as [byte[]])`.
+
+**Le fichier `.env` n'est jamais commité** (il est dans `.gitignore`). Ne jamais y mettre ni partager
+de vraie clé Kernel ou ORS : elles sont fournies à part.
+
+### 3a. Lancer avec un PostgreSQL installé
+
+Créer l'utilisateur et la base une seule fois (avec `psql -U postgres`) :
+
+```sql
+CREATE USER proxymedoc WITH PASSWORD 'le-meme-que-DB_PASSWORD';
+CREATE DATABASE proxymedoc OWNER proxymedoc;
+```
+
+Puis :
+
+```bash
+./mvnw test              # tests unitaires et de sécurité, sans base
+./mvnw spring-boot:run   # Liquibase crée les tables au premier démarrage
+```
+
+### 3b. Ou lancer tout avec Docker
+
+```bash
+docker compose up --build
+```
+
+Le Compose démarre PostgreSQL (exposé sur le port 5433 de la machine) et l'application ; il remplace
+lui-même `DB_HOST` par le service `postgres`.
+
+### 4. Vérifier
+
+- Santé : http://localhost:8080/actuator/health → `{"status":"UP"}`
+- Documentation interactive : http://localhost:8080/swagger-ui.html
+- Liste des routes et formats : [API_ROUTES.md](API_ROUTES.md)
+
+Créer un compte avec `POST /api/auth/register` (voir API_ROUTES.md), puis se connecter avec
+`POST /api/auth/login`. Le compte dont l'e-mail figure dans `ADMIN_EMAILS` est administrateur.
+
+### Règles d'équipe
+
+- Une branche par tâche, partie de `portage-backend` (puis de `main` après fusion), et une pull request pour revenir.
+- Ne jamais commiter `.env`, `application-local.properties` ni le dossier `uploads/`.
+- Toute modification de base passe par un **nouveau** fichier Liquibase dans
+  `src/main/resources/db/changelog/` (ne jamais modifier un fichier déjà fusionné), ajouté à
+  `db.changelog-master.yaml`.
 
 ## Portage de l'ancien backend ProxyMédoc
 

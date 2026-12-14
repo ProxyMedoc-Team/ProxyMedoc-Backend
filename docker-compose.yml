@@ -5,6 +5,16 @@ services:
       - "${APP_PORT:-8080}:8080"
     env_file:
       - .env
+    # Dans Docker, la base est le service « postgres », pas localhost (valeur du .env pour un lancement hors Docker).
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: "${DB_NAME:-proxymedoc}"
+      DB_USERNAME: "${DB_USERNAME:-proxymedoc}"
+      DB_PASSWORD: "${DB_PASSWORD:-dev-password}"
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads:/app/uploads
     depends_on:
       postgres:
         condition: service_healthy
@@ -12,14 +22,20 @@ services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: "${DB_NAME:-proxymedoc-backend}"
-      POSTGRES_USER: "${DB_USERNAME:-proxymedoc-backend}"
+      POSTGRES_DB: "${DB_NAME:-proxymedoc}"
+      POSTGRES_USER: "${DB_USERNAME:-proxymedoc}"
       POSTGRES_PASSWORD: "${DB_PASSWORD:-dev-password}"
+    # 5433 côté machine pour ne pas entrer en conflit avec un PostgreSQL déjà installé.
     ports:
-      - "5432:5432"
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-proxymedoc-backend} -d ${DB_NAME:-proxymedoc-backend}"]
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME:-proxymedoc} -d ${DB_NAME:-proxymedoc}"]
       interval: 10s
       timeout: 5s
       retries: 10
 
+volumes:
+  pgdata:
+  uploads:
