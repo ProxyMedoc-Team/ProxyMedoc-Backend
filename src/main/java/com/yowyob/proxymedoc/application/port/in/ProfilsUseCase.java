@@ -1,0 +1,47 @@
+package com.yowyob.proxymedoc.application.port.in;
+
+import java.util.List;
+import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
+import com.yowyob.proxymedoc.domain.model.Pharmacie;
+import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import reactor.core.publisher.Mono;
+
+/**
+ * Profils ProxyMédoc rattachés aux comptes Kernel. Le Kernel authentifie ; ProxyMédoc attribue le
+ * rôle (patient, pharmacien, admin) et rattache le pharmacien à sa pharmacie.
+ */
+public interface ProfilsUseCase {
+
+    /** Identité lue dans un jeton Kernel vérifié. */
+    record Identite(String subject, String email) {
+    }
+
+    record DemandeInscription(
+            String role, String nom, String prenom, String email, String telephone,
+            String nomPharmacie, String telephonePharmacie, String licence,
+            String adresse, String rue, String quartier, String ville, String pointRepere,
+            Double latitude, Double longitude, String horaires, boolean estDeGarde, String contact,
+            FichierEnvoye agrementMinsante, FichierEnvoye fichierRc, List<FichierEnvoye> photos) {
+    }
+
+    record ProfilCree(Utilisateur utilisateur, Pharmacie pharmacie) {
+    }
+
+    /**
+     * Profil correspondant à l'identité ; vide si l'utilisateur n'a pas encore de profil. Un email
+     * listé dans la configuration admin reçoit automatiquement un profil ADMIN.
+     */
+    Mono<Utilisateur> resoudre(Identite identite);
+
+    /**
+     * Vérifie la demande (rôle, nom, email, position) sans rien créer : appelé avant de créer le
+     * compte dans le Kernel, pour ne pas laisser de compte sans profil.
+     */
+    Mono<Void> verifier(DemandeInscription demande);
+
+    /**
+     * Crée le profil (et la pharmacie, en attente de validation) du compte Kernel {@code identite}.
+     * {@code bearer} sert à créer l'organisation correspondante dans le Kernel.
+     */
+    Mono<ProfilCree> inscrire(DemandeInscription demande, Identite identite, String bearer);
+}

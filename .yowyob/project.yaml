@@ -41,7 +41,7 @@ kernel:
   enabled: true
   baseUrl: https://kernel-core.yowyob.com
   tenantId: 11111111-1111-1111-1111-111111111111
-  clientId: proxymedoc-backend
+  clientId: proxymedoc-backend-d497d187
   consumedServices:
     - ORGANIZATION
     - AUTH

@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>ProxyMédoc - Fonctionnalités du backend</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm 16mm 14mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; font-size: 10pt; color: #1f2933; line-height: 1.4; margin: 0; }
+  h1 { font-size: 22pt; color: #1d4e89; margin: 0 0 4mm; }
+  h2 { font-size: 15pt; color: #1d4e89; border-bottom: 2px solid #1d4e89; padding-bottom: 1.5mm; margin: 0 0 3mm; }
+  h3 { font-size: 11.5pt; color: #1d4e89; margin: 5mm 0 2mm; }
+  p { margin: 0 0 2.5mm; }
+  ul { margin: 0 0 2.5mm; padding-left: 5mm; }
+  li { margin-bottom: 1mm; }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  .bloc { page-break-before: always; }
+  .cover { padding-top: 45mm; text-align: center; }
+  .cover .sub { font-size: 13pt; color: #52606d; margin-bottom: 25mm; }
+  .cover table { margin: 0 auto; text-align: left; width: auto; }
+  .cover td { border: none; padding: 1mm 4mm; font-size: 10.5pt; }
+  table { width: 100%; border-collapse: collapse; margin: 0 0 3mm; }
+  th { background: #1d4e89; color: #fff; text-align: left; font-weight: 600; padding: 1.6mm 2mm; font-size: 9.5pt; }
+  td { border-bottom: 1px solid #d9e2ec; padding: 1.6mm 2mm; vertical-align: top; }
+  tr { page-break-inside: avoid; }
+  .id { font-weight: 700; white-space: nowrap; color: #1d4e89; width: 17mm; }
+  .prio { text-align: center; width: 11mm; font-weight: 600; }
+  .yw { width: 30mm; }
+  .tag { display: inline-block; padding: 0.4mm 1.8mm; border-radius: 2mm; font-size: 8pt; font-weight: 700; white-space: nowrap; }
+  .fourni { background: #d3f9d8; color: #1b6b2a; }
+  .partiel { background: #ffe8cc; color: #a14c00; }
+  .acoder { background: #e4e7eb; color: #3e4c59; }
+  .small { font-size: 8.5pt; color: #52606d; }
+  .regle { font-size: 9pt; color: #3e4c59; }
+  .api { font-family: Consolas, monospace; font-size: 8.5pt; color: #1d4e89; }
+  .box { border: 1px solid #bcccdc; border-left: 4px solid #1d4e89; background: #f5f7fa; padding: 2.5mm 3.5mm; margin: 0 0 3.5mm; page-break-inside: avoid; }
+  .box.warn { border-left-color: #d9480f; background: #fff4e6; }
+  .box.ok { border-left-color: #2b8a3e; background: #ebfbee; }
+  .box b.t { display: block; margin-bottom: 1mm; color: #1d4e89; }
+  .box.warn b.t { color: #d9480f; }
+  .box.ok b.t { color: #2b8a3e; }
+  .deps { font-size: 9pt; }
+  .jonction td:first-child { font-weight: 700; color: #d9480f; white-space: nowrap; }
+  .legend td { border: none; padding: 1mm 2mm; }
+  svg text { font-family: "Segoe UI", Arial, sans-serif; }
+  .routes { margin-top: 1.2mm; border-left: 2px solid #bcccdc; padding-left: 2mm; }
+  .routes.none { font-size: 8.3pt; color: #7b8794; font-style: italic; }
+  .rt { font-size: 8.3pt; line-height: 1.45; }
+  .rt code, .annexe code { font-family: Consolas, monospace; font-size: 8.3pt; color: #102a43; }
+  .m { display: inline-block; width: 12mm; font-family: Consolas, monospace; font-size: 7.6pt; font-weight: 700; }
+  .m-get { color: #1971c2; } .m-post { color: #2b8a3e; } .m-put { color: #e67700; } .m-patch { color: #ae3ec9; } .m-delete { color: #c92a2a; }
+  .qui { color: #52606d; font-size: 7.8pt; }
+  .note { color: #7b8794; font-size: 7.8pt; }
+  .et { display: inline-block; padding: 0 1.4mm; border-radius: 1.5mm; font-size: 7pt; font-weight: 700; }
+  .et-ok { background: #d3f9d8; color: #1b6b2a; } .et-mod { background: #fff3bf; color: #8a6100; } .et-new { background: #dbe4ff; color: #364fc7; }
+  .annexe td { font-size: 8.5pt; padding: 1.1mm 1.6mm; }
+  .annexe th { font-size: 8.5pt; padding: 1.2mm 1.6mm; }
+  .annexe h3 { margin-top: 4mm; }
+</style>
+</head>
+<body>
+
+<!-- ============ COUVERTURE ============ -->
+<div class="page cover">
+  <h1>ProxyMédoc</h1>
+  <div class="sub">Fonctionnalités du backend<br>Guide pour l'équipe de développement</div>
+  <table>
+    <tr><td><b>Version</b></td><td>0.1 (proposition, à valider avec l'encadrant)</td></tr>
+    <tr><td><b>Date</b></td><td>11 décembre 2026</td></tr>
+    <tr><td><b>Source</b></td><td>Cahier des charges 2026-2027 et les 119 remarques du relecteur</td></tr>
+    <tr><td><b>Document détaillé</b></td><td>docs/CONCEPTION_BACKEND.md (justification des décisions)</td></tr>
+  </table>
+</div>
+
+<!-- ============ LIRE CE DOCUMENT ============ -->
+<div class="page">
+  <h2>1. Comment lire ce document</h2>
+  <p>Ce document liste <b>tout ce que le backend doit faire</b>. Les fonctionnalités sont regroupées en
+  <b>7 blocs</b> : dans un bloc, les fonctionnalités dépendent fortement les unes des autres et doivent être
+  pensées ensemble, idéalement par la même personne.</p>
+
+  <h3>Chaque fonctionnalité indique</h3>
+  <ul>
+    <li><b>Un identifiant</b> (ex. <b>RES-04</b>) à reprendre dans les tickets, les branches Git et les commits.</li>
+    <li><b>Ce qu'il faut faire</b> et les <b>règles</b> à respecter.</li>
+    <li><b>La priorité</b> : <b>P1</b> = obligatoire pour la recette ; <b>P2</b> = attendu ; <b>P3</b> = si le temps le permet.</li>
+    <li><b>Ce que Yowyob fournit déjà</b> (le Kernel Yowyob, utilisé via ses API) :</li>
+  </ul>
+  <table class="legend">
+    <tr><td><span class="tag fourni">FOURNI</span></td><td>Le service existe dans Yowyob : on l'appelle, on ne le recode pas.</td></tr>
+    <tr><td><span class="tag partiel">PARTIEL</span></td><td>Yowyob fournit une partie ; le reste (règles propres à la pharmacie) est à coder.</td></tr>
+    <tr><td><span class="tag acoder">À CODER</span></td><td>Rien d'utilisable dans Yowyob : c'est du code ProxyMédoc.</td></tr>
+  </table>
+  <p><b>Les routes de l'API</b> sont indiquées sous chaque fonctionnalité : méthode, chemin, qui peut l'appeler et état
+  par rapport au backend actuel : <span class="et et-ok">existe</span> on la garde telle quelle · <span class="et et-mod">à modifier</span> elle existe mais change ·
+  <span class="et et-new">nouvelle</span> elle est à créer. Le récapitulatif complet et la correspondance avec les anciennes routes sont en section 5.</p>
+  <div class="box warn"><b class="t">À savoir sur Yowyob</b>
+  La disponibilité indiquée vient de la documentation officielle de l'API du Kernel (<span class="api">/api/kernel/openapi</span>).
+  Elle n'a pas encore été testée : il faut la clé <span class="api">KERNEL_API_KEY</span> (page /apps de Yowyob, validée par un
+  administrateur). <b>Obtenir cette clé est la première tâche de l'équipe.</b></div>
+
+  <h3>Les grands principes (valables partout)</h3>
+  <ul>
+    <li><b>Le rôle ne suffit pas.</b> Chaque accès vérifie aussi le lien avec l'objet : « cette réservation est-elle à lui ? »,
+      « cette ordonnance a-t-elle été partagée avec sa pharmacie ? ». L'objet d'un tiers renvoie 404.</li>
+    <li><b>Un changement de statut = une action dédiée</b> (<span class="api">POST /reservations/{id}/accepter</span>), jamais un
+      statut libre envoyé par le client. Une transition interdite renvoie 409.</li>
+    <li><b>Rien ne s'efface.</b> Une ordonnance émise, une délivrance ou un reçu ne sont jamais modifiés ni supprimés :
+      on annule et on crée un nouvel élément lié.</li>
+    <li><b>Une commande envoyée deux fois ne s'exécute qu'une fois</b> (en-tête <span class="api">Idempotency-Key</span>).</li>
+    <li><b>Toute action importante est tracée</b> dans le journal d'audit, dans la même transaction.</li>
+    <li><b>Données de santé minimales.</b> Pas de diagnostic, pas d'antécédents ; notifications sans nom de médicament.</li>
+    <li><b>Montants en XAF, nombres entiers.</b></li>
+  </ul>
+
+  <div class="box"><b class="t">Retiré par rapport au cahier des charges initial (à valider avec l'encadrant)</b>
+  Dossier clinique (antécédents, consultation, diagnostic) · contrôle d'âge automatique · génériques et substitution
+  (reportés) · codes de session partagés entre employés · paiement en ligne · devises autres que le XAF.</div>
+</div>
+
+<!-- ============ VUE D'ENSEMBLE ============ -->
+<div class="page">
+  <h2>2. Vue d'ensemble des 7 blocs</h2>
+  <svg width="100%" viewBox="0 0 720 360" xmlns="http://www.w3.org/2000/svg">
+    <defs><marker id="a" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#52606d"/></marker></defs>
+    <rect x="10" y="10" width="700" height="44" rx="6" fill="#1d4e89"/>
+    <text x="360" y="30" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">Bloc 1 · Comptes, rôles et droits</text>
+    <text x="360" y="47" fill="#d9e2ec" font-size="11" text-anchor="middle">utilisé par tous les autres blocs (qui est l'utilisateur, a-t-il le droit ?)</text>
+    <rect x="30" y="100" width="190" height="60" rx="6" fill="#e7f0fa" stroke="#1d4e89"/>
+    <text x="125" y="125" font-size="13" font-weight="700" text-anchor="middle" fill="#1d4e89">Bloc 2</text>
+    <text x="125" y="143" font-size="11" text-anchor="middle">Catalogue, stock, recherche</text>
+    <rect x="265" y="100" width="190" height="60" rx="6" fill="#e7f0fa" stroke="#1d4e89"/>
+    <text x="360" y="125" font-size="13" font-weight="700" text-anchor="middle" fill="#1d4e89">Bloc 3</text>
+    <text x="360" y="143" font-size="11" text-anchor="middle">Ordonnances</text>
+    <rect x="500" y="100" width="190" height="60" rx="6" fill="#fff4e6" stroke="#d9480f"/>
+    <text x="595" y="125" font-size="13" font-weight="700" text-anchor="middle" fill="#d9480f">Bloc 4</text>
+    <text x="595" y="143" font-size="11" text-anchor="middle">Réservation, délivrance, reçu</text>
+    <rect x="160" y="215" width="190" height="60" rx="6" fill="#e7f0fa" stroke="#1d4e89"/>
+    <text x="255" y="240" font-size="13" font-weight="700" text-anchor="middle" fill="#1d4e89">Bloc 5</text>
+    <text x="255" y="258" font-size="11" text-anchor="middle">Notifications et alertes</text>
+    <rect x="400" y="215" width="190" height="60" rx="6" fill="#e7f0fa" stroke="#1d4e89"/>
+    <text x="495" y="240" font-size="13" font-weight="700" text-anchor="middle" fill="#1d4e89">Bloc 7</text>
+    <text x="495" y="258" font-size="11" text-anchor="middle">Administration, conformité</text>
+    <rect x="10" y="305" width="700" height="44" rx="6" fill="#52606d"/>
+    <text x="360" y="325" fill="#fff" font-size="14" font-weight="700" text-anchor="middle">Bloc 6 · Traçabilité et socle technique</text>
+    <text x="360" y="342" fill="#e4e7eb" font-size="11" text-anchor="middle">audit, idempotence, verrous, pagination, fichiers : briques utilisées partout</text>
+    <line x1="220" y1="130" x2="262" y2="130" stroke="#52606d" stroke-width="2" marker-end="url(#a)"/>
+    <text x="241" y="122" font-size="9" text-anchor="middle" fill="#52606d">produits</text>
+    <line x1="455" y1="130" x2="497" y2="130" stroke="#52606d" stroke-width="2" marker-end="url(#a)"/>
+    <text x="476" y="122" font-size="9" text-anchor="middle" fill="#52606d">reliquat</text>
+    <path d="M125,160 C125,190 595,190 595,163" fill="none" stroke="#52606d" stroke-width="2" marker-end="url(#a)"/>
+    <text x="200" y="198" font-size="9" text-anchor="middle" fill="#52606d">stock bloqué / délivré</text>
+    <line x1="560" y1="160" x2="300" y2="214" stroke="#9aa5b1" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#a)"/>
+    <text x="440" y="214" font-size="9" fill="#52606d">événements</text>
+  </svg>
+  <p class="small">Une flèche A → B signifie « B a besoin de A ». Le bloc 4 est le cœur : il relie le stock (bloc 2) et les ordonnances (bloc 3).</p>
+
+  <h3>Ce que Yowyob fournit, en un coup d'œil</h3>
+  <table>
+    <tr><th>Besoin ProxyMédoc</th><th>Service Yowyob</th><th style="width:24mm">Statut</th></tr>
+    <tr><td>Inscription, connexion, jeton de rafraîchissement, déconnexion</td><td class="api">/api/auth/sign-up, login, refresh, logout</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td>Vérification e-mail / téléphone par code (OTP), mot de passe oublié, double authentification</td><td class="api">/api/auth/otp, email-verification, phone-verification, forgot-password, mfa</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td>Pharmacie = organisation ; validation, rejet, suspension, réouverture</td><td class="api">/api/organizations (+ /approve, /reject, /suspend, /reopen)</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td>Personnel d'officine : invitation, retrait, rôles</td><td class="api">/api/employees/invite, /api/roles, /api/roles/assignments</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td>Appartenances et choix du contexte (patient ou membre d'une officine)</td><td class="api">/api/auth/me/memberships, select-context</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td>Stockage des fichiers (pièces, ordonnances papier, photos)</td><td class="api">/api/files</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td>Envoi de notifications, boîte de réception, marquer comme lu</td><td class="api">/api/notifications/deliveries, inbox, inbox/{id}/read</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td>Temps réel (canal pour pousser les changements)</td><td class="api">/api/realtime/tickets</td><td><span class="tag partiel">PARTIEL</span></td></tr>
+    <tr><td>Horaires d'ouverture</td><td class="api">/api/organizations/opening-hours</td><td><span class="tag partiel">PARTIEL</span></td></tr>
+    <tr><td>Vérification d'identité (pièces des professionnels)</td><td class="api">/api/kyc/verify</td><td><span class="tag partiel">PARTIEL</span></td></tr>
+    <tr><td>Stock générique (mouvements, soldes, réservations de stock)</td><td class="api">/api/stock/movements, balances, reservations</td><td><span class="tag partiel">PARTIEL</span></td></tr>
+    <tr><td>Journal d'audit (activité du Kernel lui-même, en lecture)</td><td class="api">/api/system-audits</td><td><span class="tag partiel">PARTIEL</span></td></tr>
+    <tr><td>Référentiel médicament, ordonnances, réservations, délivrance, reçus, alertes, recherche par distance</td><td>—</td><td><span class="tag acoder">À CODER</span></td></tr>
+  </table>
+  <p class="small">Stock Yowyob : il existe mais il est générique. Nos règles (bloquer le stock et vérifier le reliquat d'ordonnance
+  <b>dans la même transaction</b>) seraient difficiles à garantir à travers un appel distant. Proposition : coder le stock dans
+  ProxyMédoc pour la v1, et réévaluer ensuite.</p>
+</div>
+
+<!-- ============ BLOC 1 ============ -->
+<div class="bloc">
+  <h2>Bloc 1 · Comptes, rôles et droits</h2>
+  <p><b>Pourquoi ensemble :</b> tous les autres blocs demandent « qui est l'utilisateur et a-t-il le droit ? ». Ce bloc fournit
+  la réponse, via un composant commun (IDN-07) que tout le monde appelle. <b>À livrer en premier.</b></p>
+  <p class="small">Acteurs : patient · médecin (habilité) · pharmacien titulaire · préparateur · administrateur · auditeur.
+  Une même personne peut être patient et préparateur : c'est le <b>contexte actif</b> qui compte.</p>
+  <table>
+    <tr><th>ID</th><th>Fonctionnalité et règles</th><th class="prio">Prio</th><th class="yw">Yowyob</th></tr>
+    <tr><td class="id">IDN-01</td><td><b>Inscription patient avec vérification du contact.</b><br>
+      <span class="regle">Le compte est créé dans Yowyob, le contact est vérifié par un code (OTP), puis ProxyMédoc crée le profil patient.
+      Refuser un e-mail ou un téléphone déjà utilisé. Un contact vérifié ne prouve pas l'identité civile.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/auth/register</code> <span class="qui">Public</span> <span class="et et-mod">à modifier</span> <span class="note">envoie le code OTP</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/auth/verify</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span> <span class="note">{ contact, code }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/auth/verify/renvoyer</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span><br><span class="small">sign-up, otp</span></td></tr>
+    <tr><td class="id">IDN-02</td><td><b>Connexion, rafraîchissement, déconnexion.</b><br>
+      <span class="regle">Relais vers Yowyob. Jeton d'accès court (15 min) ; la réponse indique si le profil ProxyMédoc reste à compléter.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/auth/login</code> <span class="qui">Public</span> <span class="et et-ok">existe</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/auth/refresh</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span> <span class="note">{ refreshToken }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/auth/logout</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/auth/me</code> <span class="qui">Connecté</span> <span class="et et-ok">existe</span></div></div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span></td></tr>
+    <tr><td class="id">IDN-03</td><td><b>Profil patient minimal.</b><br>
+      <span class="regle">Nom, prénom, téléphone, date de naissance facultative. Aucune donnée médicale.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/patients/me</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-put">PUT</span><code>/api/patients/me</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">IDN-04</td><td><b>Demande d'habilitation professionnelle.</b><br>
+      <span class="regle">Un médecin (n° d'inscription à l'Ordre) ou un pharmacien titulaire envoie ses pièces. Statut : demandée.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/habilitations</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span> <span class="note">multipart : type, numéro, pièces</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/habilitations/me</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">fichiers, KYC</span></td></tr>
+    <tr><td class="id">IDN-05</td><td><b>Décision sur les habilitations (admin).</b><br>
+      <span class="regle">Valider ; rejeter avec motif ; suspendre ; réactiver ; expiration automatique à la date prévue. Une habilitation
+      suspendue ou expirée bloque <b>immédiatement</b> l'émission d'ordonnances et la délivrance.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/admin/habilitations?statut=</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/habilitations/{id}/valider</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ dateExpiration }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/habilitations/{id}/rejeter</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/habilitations/{id}/suspendre</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/habilitations/{id}/reactiver</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">IDN-06</td><td><b>Personnel d'officine.</b><br>
+      <span class="regle">Le titulaire invite des préparateurs (comptes personnels, jamais de code partagé), peut les retirer.
+      Le <b>titulaire</b> valide les ordonnances, délivre et gère le personnel ; le <b>préparateur</b> prépare et met à jour le stock.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/officine/personnel</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/officine/personnel</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">invitation { email, role }</span></div><div class="rt"><span class="m m-delete">DELETE</span><code>/api/officine/personnel/{id}</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P2</td><td><span class="tag fourni">FOURNI</span><br><span class="small">employees, roles</span></td></tr>
+    <tr><td class="id">IDN-07</td><td><b>Contrôle d'accès par objet (composant commun).</b><br>
+      <span class="regle">Une fonction unique utilisée par tous : « cet acteur peut-il faire cette action sur cet objet ? ».
+      Vérifie le rôle, l'appartenance active à l'officine, l'habilitation, le partage d'ordonnance. Objet d'un tiers → 404.
+      Refus journalisés. Un retrait de droit est pris en compte en moins de 60 secondes.</span><div class="routes none">Pas de route : composant interne appelé par tous les blocs.</div></td><td class="prio">P1</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">memberships</span></td></tr>
+    <tr><td class="id">IDN-08</td><td><b>Contexte actif.</b><br>
+      <span class="regle">L'utilisateur choisit s'il agit comme patient ou comme membre de telle officine.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/auth/contextes</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span> <span class="note">patient + officines du compte</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/auth/contexte</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span> <span class="note">{ pharmacieId | null }</span></div></div></td><td class="prio">P2</td><td><span class="tag fourni">FOURNI</span><br><span class="small">select-context</span></td></tr>
+    <tr><td class="id">PHA-01</td><td><b>Inscription d'une officine.</b><br>
+      <span class="regle">Crée l'organisation Yowyob ; pièces (agrément, registre de commerce) ; position obligatoirement au Cameroun ;
+      le demandeur devient titulaire après validation. Statut : en attente.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/pharmacies</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span> <span class="note">multipart : fiche + agrément + RCCM</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/auth/register</code> <span class="qui">Public</span> <span class="et et-mod">à modifier</span> <span class="note">le rôle « pharmacie » est retiré</span></div></div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span><br><span class="small">organizations</span></td></tr>
+    <tr><td class="id">PHA-02</td><td><b>Agrément de l'officine (admin).</b><br>
+      <span class="regle">Valider ; rejeter avec motif ; suspendre ; rouvrir. Une officine non validée ou suspendue n'apparaît jamais dans
+      les recherches et ne reçoit plus de demandes. Le titulaire est notifié.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/admin/pharmacies?statut=</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/pharmacies/{id}/valider</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/pharmacies/{id}/rejeter</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/pharmacies/{id}/suspendre</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/pharmacies/{id}/rouvrir</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span><br><span class="small">approve, suspend</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ BLOC 2 ============ -->
+<div class="bloc">
+  <h2>Bloc 2 · Catalogue, stock et recherche</h2>
+  <p><b>Pourquoi ensemble :</b> la recherche lit ce que les officines publient (offres et stock), et les offres s'appuient sur le
+  référentiel. Le stock est aussi utilisé par le bloc 4 (blocage et délivrance).</p>
+  <div class="box"><b class="t">Trois notions à ne pas confondre</b>
+  <b>Produit de référence</b> : le médicament lui-même, commun à tous (DCI, forme, dosage…).<br>
+  <b>Offre</b> : une officine vend ce produit, à son prix.<br>
+  <b>Stock</b> d'une offre : <b>physique</b> (en rayon) · <b>bloqué</b> (réservé) · <b>disponible = physique − bloqué</b>.</div>
+  <table>
+    <tr><th>ID</th><th>Fonctionnalité et règles</th><th class="prio">Prio</th><th class="yw">Yowyob</th></tr>
+    <tr><td class="id">REF-01</td><td><b>Référentiel des médicaments.</b><br>
+      <span class="regle">Identifiant stable, DCI, nom commercial, forme, dosage, voie, unité de délivrance, « sur ordonnance » oui/non,
+      mention de restriction. Commun à toutes les officines.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/referentiel?q=&amp;page=&amp;taille=</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/referentiel/{id}</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REF-02</td><td><b>Mise à jour contrôlée du référentiel.</b><br>
+      <span class="regle">Un pharmacien propose, l'admin publie avec source, version et date d'effet. Jamais de modification libre.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/referentiel/propositions</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/admin/referentiel/propositions</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/referentiel/propositions/{id}/publier</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ source, version, dateEffet }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/referentiel/propositions/{id}/rejeter</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif }</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REF-03</td><td><b>Suggestions pendant la saisie.</b><br>
+      <span class="regle">Par nom commercial ou DCI, sans tenir compte des accents ; les homonymes sont distingués par forme et dosage.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/referentiel/suggestions?q=</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span> <span class="note">10 résultats max</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REF-04</td><td><b>Données de test synthétiques</b> (pas de vraies données de patients).<div class="routes none">Pas de route : données chargées au démarrage (DEMO_DATA_ENABLED).</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">STK-01</td><td><b>Offres de l'officine.</b><br>
+      <span class="regle">Lier un produit du référentiel ; prix XAF entier avec sa date ; publiée ou non ; délivrable ou non (un produit non
+      délivrable n'est jamais présenté comme disponible).</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/officine/offres?page=</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/officine/offres</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">{ referentielId, prix, publiee, delivrable, seuilAlerte }</span></div><div class="rt"><span class="m m-put">PUT</span><code>/api/officine/offres/{id}</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">prix, publiée, délivrable, seuil</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">STK-02</td><td><b>Stock par mouvements.</b><br>
+      <span class="regle">On n'écrit jamais directement la quantité : on enregistre un mouvement (entrée, ajustement, inventaire). Le physique
+      est la somme des mouvements. Règle : 0 ≤ bloqué ≤ physique, jamais de négatif. Auteur et motif obligatoires.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/officine/offres/{id}/mouvements</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span> <span class="note">{ type, quantite, motif }</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/officine/offres/{id}/mouvements</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/officine/stock?sousSeuil=</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span> <span class="note">physique, bloqué, disponible</span></div></div></td><td class="prio">P1</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">générique, non retenu en v1</span></td></tr>
+    <tr><td class="id">STK-03</td><td><b>Seuil d'alerte.</b><br>
+      <span class="regle">Quand le disponible passe sous le seuil : notification au personnel de <b>cette</b> officine uniquement.</span><div class="routes none">Pas de route propre : champ seuilAlerte de STK-01 ; l'alerte part par le bloc 5.</div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">STK-04</td><td><b>Affichage public du stock.</b><br>
+      <span class="regle">Le public voit un indicateur (disponible / stock faible / rupture), le prix et la <b>date de mise à jour</b>,
+      jamais la quantité exacte. Le stock affiché est indicatif.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/pharmacies/{id}/offres</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span> <span class="note">indicateur + prix + date de mise à jour</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">STK-05</td><td><b>Retirer une offre</b> par désactivation, sans perdre les réservations ni les reçus.<div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/officine/offres/{id}/desactiver</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/officine/offres/{id}/reactiver</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">PHA-03</td><td><b>Profil de l'officine.</b><br>
+      <span class="regle">Adresse, quartier, point de repère, position, contacts, photos, modes de retrait.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/pharmacies</code> <span class="qui">Public</span> <span class="et et-ok">existe</span> <span class="note">validées seulement</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/pharmacies/{id}</code> <span class="qui">Public</span> <span class="et et-mod">à modifier</span> <span class="note">+ état ouvert / fermé / de garde</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/pharmacies/me</code> <span class="qui">Officine</span> <span class="et et-ok">existe</span></div><div class="rt"><span class="m m-put">PUT</span><code>/api/pharmacies/me</code> <span class="qui">Titulaire</span> <span class="et et-ok">existe</span></div><div class="rt"><span class="m m-put">PUT</span><code>/api/pharmacies/me/photos</code> <span class="qui">Titulaire</span> <span class="et et-ok">existe</span> <span class="note">multipart</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span><br><span class="small">déjà dans notre code</span></td></tr>
+    <tr><td class="id">PHA-04</td><td><b>Horaires et gardes.</b><br>
+      <span class="regle">Horaires de la semaine, exceptions (jours fériés), périodes de garde datées, validées par l'admin.
+      Le backend calcule « ouverte / fermée / de garde ».</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/pharmacies/{id}/horaires</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/pharmacies/de-garde?date=</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-put">PUT</span><code>/api/officine/horaires</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">semaine + exceptions</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/officine/gardes</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">{ debut, fin }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/gardes/{id}/valider</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/gardes/{id}/rejeter</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif }</span></div></div></td><td class="prio">P2</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">opening-hours</span></td></tr>
+    <tr><td class="id">REC-01</td><td><b>Recherche d'un médicament.</b><br>
+      <span class="regle">Par nom commercial ou DCI, parmi les offres publiées des officines validées uniquement.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/recherche?q=&amp;lat=&amp;lon=</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span> <span class="note">remplace /api/pharmacies/search</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span><br><span class="small">base existante</span></td></tr>
+    <tr><td class="id">REC-02</td><td><b>Tri, filtres, pagination.</b><br>
+      <span class="regle">Tri par distance, par prix ou combiné (valeurs ramenées entre 0 et 1 avant de les additionner). Rayon, pagination,
+      ordre stable. Indiquer si la distance est à vol d'oiseau ou par la route. Sans géolocalisation : choix du quartier.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/recherche?…&amp;tri=distance|prix|combine&amp;rayon=&amp;quartier=&amp;page=&amp;taille=</code> <span class="qui">Public</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/geo/recherche?q=</code> <span class="qui">Public</span> <span class="et et-ok">existe</span> <span class="note">choisir un quartier</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/geo/inverse?lat=&amp;lon=</code> <span class="qui">Public</span> <span class="et et-ok">existe</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REC-03</td><td><b>Officines qui couvrent toute une ordonnance.</b><br>
+      <span class="regle">Une officine couvre l'ordonnance si chaque ligne a la quantité nécessaire dans la bonne unité. Résultat indicatif.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/recherche/ordonnance/{prescriptionId}?lat=&amp;lon=</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REC-04</td><td><b>Itinéraire</b> vers une officine (OpenRouteService, déjà en place).<div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/pharmacies/{id}/itineraire?lat=&amp;lon=</code> <span class="qui">Public</span> <span class="et et-ok">existe</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span><br><span class="small">déjà dans notre code</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ BLOC 3 ============ -->
+<div class="bloc">
+  <h2>Bloc 3 · Ordonnances</h2>
+  <p><b>Pourquoi ensemble :</b> la prescription, son partage avec une pharmacie et sa version papier forment un même objet.
+  Le bloc 4 lit le <b>reliquat</b> de chaque ligne (ce qui reste à délivrer) et le met à jour à la délivrance.</p>
+  <div class="box"><b class="t">Cycle de vie d'une prescription</b>
+  BROUILLON → <b>ÉMISE</b> (verrouillée) → PARTIELLEMENT DÉLIVRÉE → TOTALEMENT DÉLIVRÉE<br>
+  À tout moment avant la délivrance totale : ANNULÉE (le reliquat seulement) · EXPIRÉE (date dépassée) · REMPLACÉE (correction).<br>
+  <span class="small">Les états « délivrée » sont <b>calculés</b> à partir des délivrances, jamais saisis.</span></div>
+  <table>
+    <tr><th>ID</th><th>Fonctionnalité et règles</th><th class="prio">Prio</th><th class="yw">Yowyob</th></tr>
+    <tr><td class="id">ORD-01</td><td><b>Brouillon de prescription.</b><br>
+      <span class="regle">Le médecin habilité crée un brouillon pour un patient et ajoute des lignes : produit du référentiel, posologie,
+      durée, <b>quantité et unité</b>. Modifiable tant qu'il n'est pas émis.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/prescriptions</code> <span class="qui">Médecin</span> <span class="et et-new">nouvelle</span> <span class="note">{ patientId }</span></div><div class="rt"><span class="m m-put">PUT</span><code>/api/prescriptions/{id}/lignes</code> <span class="qui">Médecin</span> <span class="et et-new">nouvelle</span> <span class="note">brouillon uniquement</span></div><div class="rt"><span class="m m-delete">DELETE</span><code>/api/prescriptions/{id}</code> <span class="qui">Médecin</span> <span class="et et-new">nouvelle</span> <span class="note">brouillon uniquement</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">ORD-02</td><td><b>Émission.</b><br>
+      <span class="regle">Vérifie l'habilitation. Verrouille la prescription, attribue un identifiant interne (UUID) et un code d'affichage
+      <span class="api">ORD-2026-000042</span> (ce code ne donne aucun droit), calcule une empreinte SHA-256 et horodate.
+      Mention « signature technique, sans valeur légale ». Le patient reçoit sa copie en lecture.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/prescriptions/{id}/emettre</code> <span class="qui">Médecin</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">ORD-03</td><td><b>Consulter les ordonnances.</b><br>
+      <span class="regle">Patient : les siennes. Médecin : celles qu'il a émises. Officine : celles partagées avec elle et encore actives.
+      Admin : <b>aucune</b>. Listes paginées. Tester qu'on ne peut pas deviner les codes des autres.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/prescriptions?statut=&amp;page=</code> <span class="qui">Patient, Médecin, Officine</span> <span class="et et-new">nouvelle</span> <span class="note">filtré selon le rôle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/prescriptions/{id}</code> <span class="qui">Patient, Médecin, Officine</span> <span class="et et-new">nouvelle</span> <span class="note">avec reliquat par ligne</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">ORD-04</td><td><b>Annuler le reliquat (médecin).</b><br>
+      <span class="regle">Seul ce qui n'est pas encore délivré est annulé ; les délivrances restent. Les réservations ouvertes sont libérées
+      et le patient est prévenu.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/prescriptions/{id}/annuler</code> <span class="qui">Médecin</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">ORD-05</td><td><b>Corriger une erreur.</b><br>
+      <span class="regle">Crée une nouvelle version liée ; l'ancienne passe à « remplacée ». Refusé s'il y a déjà eu une délivrance.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/prescriptions/{id}/remplacer</code> <span class="qui">Médecin</span> <span class="et et-new">nouvelle</span> <span class="note">renvoie le nouveau brouillon</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">ORD-06</td><td><b>Expiration automatique</b> à la date prévue (tâche planifiée).<div class="routes none">Pas de route : tâche planifiée.</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">ORD-07</td><td><b>Suivi des quantités par ligne.</b><br>
+      <span class="regle">Pour chaque ligne : <b>délivré + engagé (réservé) ≤ prescrit</b>, même si deux officines sont concernées. Le statut de
+      la prescription est calculé à partir de là.</span><div class="routes none">Pas de route propre : prescrit, délivré, engagé et reliquat sont renvoyés par GET /api/prescriptions/{id}.</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">PAR-01</td><td><b>Transmettre l'ordonnance à une officine.</b><br>
+      <span class="regle">Le patient choisit <b>une</b> officine : un seul partage actif à la fois. L'officine ne voit que cette ordonnance.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/prescriptions/{id}/partages</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">{ pharmacieId }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">PAR-02</td><td><b>Révoquer ou transférer le partage.</b><br>
+      <span class="regle">Le transfert révoque l'ancien partage et crée le nouveau en une seule opération. Refusé tant qu'une réservation en
+      cours bloque des quantités chez l'ancienne officine.</span><div class="routes"><div class="rt"><span class="m m-delete">DELETE</span><code>/api/prescriptions/{id}/partages/actif</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">révoquer</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/prescriptions/{id}/partages/transferer</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">{ pharmacieId }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">PAR-03</td><td><b>Fin d'accès automatique</b> : expiration, délivrance totale ou annulation.<div class="routes none">Pas de route : automatique (tâche planifiée et délivrance).</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">PAP-01</td><td><b>Déposer une ordonnance papier (photo ou scan).</b><br>
+      <span class="regle">Fichier privé ; 5 Mo maximum ; type réel vérifié (PDF, JPG, PNG) ; métadonnées de la photo retirées ; empreinte
+      calculée pour repérer les doublons.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/ordonnances-papier</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">multipart { fichier, pharmacieId } ; remplace POST /api/ordonnances</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/ordonnances-papier?page=</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/ordonnances-papier/{id}</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/ordonnances-papier/{id}/fichier</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span> <span class="note">lien à durée limitée (TEC-03)</span></div></div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span><br><span class="small">stockage : files</span></td></tr>
+    <tr><td class="id">PAP-02</td><td><b>Vérification par le pharmacien titulaire.</b><br>
+      <span class="regle">Résultat : conforme / non conforme (motif) / non vérifiable. Alerte si la même image a déjà servi.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/ordonnances-papier/{id}/verification</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">{ resultat, motif }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">PAP-03</td><td><b>Transcription.</b><br>
+      <span class="regle">Le titulaire saisit les lignes de l'ordonnance papier, marquées « numérisée ». Ce n'est <b>jamais</b> une prescription
+      signée ; elle sert à réserver et à délivrer.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/ordonnances-papier/{id}/transcription</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">{ lignes[] }</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ BLOC 4 ============ -->
+<div class="bloc">
+  <h2>Bloc 4 · Réservation, délivrance et reçu</h2>
+  <p><b>Pourquoi ensemble :</b> c'est le cœur du système. Une réservation bloque du stock (bloc 2) et engage des quantités
+  d'ordonnance (bloc 3) ; la délivrance les consomme et produit le reçu. Ces opérations doivent se faire <b>dans une seule
+  transaction</b>.</p>
+  <div class="box"><b class="t">Cycle de vie d'une réservation</b>
+  DEMANDÉE → ACCEPTÉE → EN PRÉPARATION → PRÊTE → DÉLIVRÉE<br>
+  Sorties possibles : REFUSÉE (par l'officine, motif obligatoire) · ANNULÉE (par le patient, avant la préparation) ·
+  EXPIRÉE (date de retrait dépassée).<br>
+  <span class="small">Chaque flèche est une action dédiée. Une seule action peut gagner si deux arrivent en même temps (champ <span class="api">version</span>).</span></div>
+  <table>
+    <tr><th>ID</th><th>Fonctionnalité et règles</th><th class="prio">Prio</th><th class="yw">Yowyob</th></tr>
+    <tr><td class="id">RES-01</td><td><b>Demander une réservation.</b><br>
+      <span class="regle">Le patient choisit une officine, plusieurs médicaments et une date limite de retrait (30 jours max). Dans une seule
+      transaction : vérifier le disponible de chaque ligne, vérifier le reliquat d'ordonnance si le médicament est sur ordonnance
+      (partage actif avec cette officine obligatoire), puis <b>bloquer</b> les quantités. Deux demandes pour la dernière boîte :
+      une seule réussit.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/reservations</code> <span class="qui">Patient</span> <span class="et et-mod">à modifier</span> <span class="note">{ pharmacieId, lignes[], dateLimite, prescriptionId? }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">RES-02</td><td><b>Accepter ou refuser (officine).</b><br>
+      <span class="regle">Accepter : fixe la date de retrait (pas après celle demandée) et génère un code de retrait secret à usage unique.
+      Refuser : motif obligatoire, libère le stock.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/accepter</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span> <span class="note">{ version, dateRetrait }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/refuser</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span> <span class="note">{ version, motif }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">RES-03</td><td><b>Préparer, puis marquer prête.</b> Le patient est prévenu quand c'est prêt.<div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/preparer</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span> <span class="note">{ version }</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/prete</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span> <span class="note">{ version }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">RES-04</td><td><b>Délivrer (pharmacien titulaire).</b><br>
+      <span class="regle">Revérifier au moment de délivrer : code de retrait, habilitation, ordonnance ni annulée ni expirée, reliquat,
+      quantités. Puis, dans <b>une seule transaction</b> : diminuer physique et bloqué, enregistrer la délivrance par ligne, mettre à jour
+      le reliquat d'ordonnance (ORD-07), émettre le reçu (REG-02). Délivrance partielle possible : ce qui n'est pas délivré est libéré.
+      Un seul retrait par réservation.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/delivrer</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">{ version, codeRetrait, lignes[], reglement }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">RES-05</td><td><b>Annulation et expiration.</b><br>
+      <span class="regle">Le patient annule avant la préparation. Une tâche planifiée expire les réservations non retirées. Dans les deux cas,
+      le stock est libéré <b>une seule fois</b>.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/annuler</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">{ version }</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">RES-06</td><td><b>Réorienter vers une autre officine.</b><br>
+      <span class="regle">Après un refus, une annulation ou une expiration : nouvelle demande vers une autre officine, avec transfert du
+      partage d'ordonnance (PAR-02). Rien n'est bloqué deux fois.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/reorienter</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">{ pharmacieId } ; crée une nouvelle demande</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">RES-07</td><td><b>Suivi.</b><br>
+      <span class="regle">Patient : ses réservations ; officine : les siennes. Chaque réservation expose statut, version, date de mise à jour
+      et historique des étapes. C'est la source de vérité (pas la notification).</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/reservations?statut=&amp;page=</code> <span class="qui">Patient, Officine, Admin</span> <span class="et et-mod">à modifier</span> <span class="note">+ pagination</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/reservations/{id}</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span> <span class="note">historique ; code de retrait pour le patient</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REG-01</td><td><b>Enregistrer le règlement en officine.</b><br>
+      <span class="regle">Montant XAF, mode (espèces, Mobile Money, Orange Money, autre), référence, personne qui encaisse, date.
+      Pas de paiement en ligne.</span><div class="routes none">Pas de route propre : objet reglement dans POST /api/reservations/{id}/delivrer.</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REG-02</td><td><b>Reçu automatique à la délivrance.</b><br>
+      <span class="regle">Numéro unique, lignes délivrées, montant, officine, date, code d'ordonnance, règlement. Immuable.
+      <b>Un seul reçu actif par délivrance.</b></span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/recus?page=</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/recus/{id}</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REG-03</td><td><b>Corriger un reçu.</b><br>
+      <span class="regle">On annule le reçu (motif) et on en émet un nouveau, lié au précédent. L'ancien n'est jamais modifié.</span><div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/recus/{id}/remplacer</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span> <span class="note">{ motif, corrections }</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">REG-04</td><td><b>Reçu en PDF</b>, téléchargeable par le patient et l'officine.<div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/recus/{id}/pdf</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ BLOC 5 ============ -->
+<div class="bloc">
+  <h2>Bloc 5 · Notifications et alertes</h2>
+  <p><b>Pourquoi ensemble :</b> les autres blocs <b>publient des événements</b> (« réservation acceptée », « stock sous le seuil »…) ;
+  ce bloc décide qui est prévenu et comment. Les autres blocs n'envoient jamais de notification eux-mêmes.</p>
+  <table>
+    <tr><th>ID</th><th>Fonctionnalité et règles</th><th class="prio">Prio</th><th class="yw">Yowyob</th></tr>
+    <tr><td class="id">NOT-01</td><td><b>Événements et destinataires.</b><br>
+      <span class="regle">Liste fixe : nouvelle demande et ordonnance reçue (officine) ; demande acceptée, refusée, prête, expirée (patient) ;
+      ordonnance délivrée (médecin, sans détail) ; stock sous le seuil (personnel de l'officine) ; habilitation ou agrément décidé
+      (intéressé) ; produit de nouveau disponible (patient). Messages <b>neutres</b> : pas de nom de médicament, pas de diagnostic.</span><div class="routes none">Pas de route : événements internes publiés par les autres blocs.</div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span><br><span class="small">deliveries, templates</span></td></tr>
+    <tr><td class="id">NOT-02</td><td><b>Boîte de réception.</b><br>
+      <span class="regle">Liste paginée, filtre « non lues », compteur, marquer comme lu (sans erreur si déjà lu). Uniquement les
+      notifications de l'utilisateur connecté.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/notifications/me?nonLues=&amp;page=</code> <span class="qui">Connecté</span> <span class="et et-mod">à modifier</span> <span class="note">+ pagination et filtre</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/notifications/me/non-lues</code> <span class="qui">Connecté</span> <span class="et et-ok">existe</span> <span class="note">{ count }</span></div><div class="rt"><span class="m m-patch">PATCH</span><code>/api/notifications/{id}/lue</code> <span class="qui">Connecté</span> <span class="et et-ok">existe</span></div><div class="rt"><span class="m m-patch">PATCH</span><code>/api/notifications/me/lues</code> <span class="qui">Connecté</span> <span class="et et-ok">existe</span></div></div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span><br><span class="small">inbox, read</span></td></tr>
+    <tr><td class="id">NOT-03</td><td><b>Temps réel.</b><br>
+      <span class="regle">Pousser les changements à l'écran (WebSocket ou SSE). Une notification peut se perdre : à la reconnexion, le client
+      relit l'état réel (RES-07).</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/notifications/flux</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span> <span class="note">SSE (text/event-stream)</span></div></div></td><td class="prio">P2</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">realtime/tickets</span></td></tr>
+    <tr><td class="id">NOT-04</td><td><b>Alerte « de nouveau disponible ».</b><br>
+      <span class="regle">Le patient demande à être prévenu pour un produit précis dans une zone. Valable 30 jours ; pas de doublon ;
+      déclenchée quand le disponible repasse au-dessus de zéro ; une seule notification ; elle ne réserve rien.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/alertes</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/alertes</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">{ referentielId, lat, lon, rayon }</span></div><div class="rt"><span class="m m-delete">DELETE</span><code>/api/alertes/{id}</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">MSG-01</td><td><b>Messages patient – officine.</b><br>
+      <span class="regle">Texte seul, rattaché à une réservation, visible des seuls participants, fermé 30 jours après la fin de la
+      réservation.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/reservations/{id}/messages</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/reservations/{id}/messages</code> <span class="qui">Patient, Officine</span> <span class="et et-new">nouvelle</span> <span class="note">{ texte }</span></div></div></td><td class="prio">P3</td><td><span class="tag acoder">À CODER</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ BLOC 6 ============ -->
+<div class="bloc">
+  <h2>Bloc 6 · Traçabilité et socle technique</h2>
+  <p><b>Pourquoi ensemble :</b> ce sont des briques utilisées par tous les autres blocs. Elles doivent être prêtes <b>dès la première
+  semaine</b>, sinon chacun recodera sa propre version.</p>
+  <table>
+    <tr><th>ID</th><th>Fonctionnalité et règles</th><th class="prio">Prio</th><th class="yw">Yowyob</th></tr>
+    <tr><td class="id">AUD-01</td><td><b>Journal d'audit.</b><br>
+      <span class="regle">Chaque action importante (statut d'ordonnance, de réservation, de reçu ; mouvement de stock ; décision d'admin ;
+      partage) écrit un événement <b>dans la même transaction</b> : qui, rôle, officine, objet, action, ancien et nouveau statut, date UTC,
+      IP, application, <span class="api">correlationId</span>. <b>Jamais de contenu médical.</b></span><div class="routes none">Pas de route : écrit par chaque action.</div></td><td class="prio">P1</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">system-audits = audit du Kernel seulement</span></td></tr>
+    <tr><td class="id">AUD-02</td><td><b>Journal non modifiable.</b><br>
+      <span class="regle">L'application n'a que le droit d'ajouter (pas de modification ni de suppression en base). Chaque ligne contient
+      l'empreinte de la précédente ; une vérification détecte toute altération.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/admin/audit/verification</code> <span class="qui">Admin, Auditeur</span> <span class="et et-new">nouvelle</span> <span class="note">contrôle de la chaîne d'empreintes</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">AUD-03</td><td><b>Consulter l'historique.</b><br>
+      <span class="regle">Filtres : personne, objet, période. Patient : ses actions ; titulaire : son officine ; admin et auditeur :
+      tout, sans contenu médical.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/audit?acteur=&amp;objet=&amp;du=&amp;au=&amp;page=</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span> <span class="note">filtré selon le rôle</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">AUD-04</td><td><b>Idempotence.</b><br>
+      <span class="regle">Toute commande accepte l'en-tête <span class="api">Idempotency-Key</span> : si elle est rejouée (réseau coupé, mode
+      hors ligne), on renvoie la même réponse sans refaire l'action.</span><div class="routes none">Pas de route : en-tête Idempotency-Key accepté par tous les POST, PUT, PATCH et DELETE.</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">AUD-05</td><td><b>Tracer les refus d'accès</b> (403 et 404 sur l'objet d'un tiers).<div class="routes none">Pas de route : automatique.</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">TEC-01</td><td><b>Verrou optimiste.</b> Champ <span class="api">version</span> sur réservations, prescriptions et stocks ; conflit → 409.<div class="routes none">Pas de route : champ version dans les corps et les réponses ; conflit → 409.</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">TEC-02</td><td><b>Pagination et tri</b> identiques sur toutes les listes (<span class="api">?page=&amp;taille=&amp;tri=</span>).<div class="routes none">Pas de route : paramètres ?page=&amp;taille=&amp;tri= sur toutes les listes.</div></td><td class="prio">P1</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">TEC-03</td><td><b>Fichiers privés.</b> Stockés hors accès public ; téléchargement par lien à durée limitée, après contrôle d'accès, et journalisé.<div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/fichiers/{id}/lien</code> <span class="qui">Connecté</span> <span class="et et-new">nouvelle</span> <span class="note">{ url, expireLe } ; les photos publiques restent sous /uploads</span></div></div></td><td class="prio">P1</td><td><span class="tag fourni">FOURNI</span><br><span class="small">files</span></td></tr>
+    <tr><td class="id">TEC-04</td><td><b>Supervision.</b> État de santé, temps de réponse, taux d'erreurs ; journaux sans mot de passe ni code.<div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/actuator/health</code> <span class="qui">Public</span> <span class="et et-mod">à modifier</span> <span class="note">à exposer</span></div><div class="rt"><span class="m m-get">GET</span><code>/actuator/metrics</code> <span class="qui">Admin</span> <span class="et et-mod">à modifier</span> <span class="note">à exposer</span></div></div></td><td class="prio">P2</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">actuator (Spring)</span></td></tr>
+    <tr><td class="id">TEC-05</td><td><b>Sauvegarde et restauration.</b> Sauvegarde quotidienne et <b>au moins un essai de restauration</b> documenté avant la recette.<div class="routes none">Pas de route : script de sauvegarde côté serveur.</div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">TEC-06</td><td><b>Documentation de l'API</b> (Swagger, à jour) et <b>collection Postman</b> par bloc.<div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/swagger-ui.html</code> <span class="qui">Public</span> <span class="et et-ok">existe</span></div><div class="rt"><span class="m m-get">GET</span><code>/v3/api-docs</code> <span class="qui">Public</span> <span class="et et-ok">existe</span></div></div></td><td class="prio">P1</td><td><span class="tag partiel">PARTIEL</span><br><span class="small">springdoc en place</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ BLOC 7 ============ -->
+<div class="bloc">
+  <h2>Bloc 7 · Administration et conformité</h2>
+  <p><b>Pourquoi ensemble :</b> ces fonctionnalités lisent les données des autres blocs pour superviser ou répondre aux droits des
+  personnes. Elles viennent en dernier.</p>
+  <table>
+    <tr><th>ID</th><th>Fonctionnalité et règles</th><th class="prio">Prio</th><th class="yw">Yowyob</th></tr>
+    <tr><td class="id">ADM-01</td><td><b>Tableau de bord.</b><br>
+      <span class="regle">Nombre d'utilisateurs, d'officines par statut, de réservations, d'ordonnances, médicaments les plus recherchés.
+      Chiffres agrégés et anonymes : aucun chiffre affiché s'il concerne moins de 5 personnes.</span><div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/admin/stats</code> <span class="qui">Admin</span> <span class="et et-mod">à modifier</span> <span class="note">+ seuil d'anonymat de 5</span></div></div></td><td class="prio">P2</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">CNF-01</td><td><b>Le patient exporte ses données</b> (profil, ordonnances, réservations, reçus).<div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/patients/me/export</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">JSON</span></div></div></td><td class="prio">P3</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">CNF-02</td><td><b>Demande d'effacement.</b> Décision motivée ; ce qui doit être conservé l'est ; le reste est anonymisé.<div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/patients/me/effacement</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/admin/effacements</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/admin/effacements/{id}/decider</code> <span class="qui">Admin</span> <span class="et et-new">nouvelle</span> <span class="note">{ decision, motif }</span></div></div></td><td class="prio">P3</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">CNF-03</td><td><b>Exports de l'officine</b> en CSV : stock, reçus. Aucun export global de données médicales.<div class="routes"><div class="rt"><span class="m m-get">GET</span><code>/api/officine/exports/stock.csv</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/officine/exports/recus.csv?du=&amp;au=</code> <span class="qui">Titulaire</span> <span class="et et-new">nouvelle</span></div></div></td><td class="prio">P3</td><td><span class="tag acoder">À CODER</span></td></tr>
+    <tr><td class="id">SIG-01</td><td><b>Signaler une erreur.</b> Un patient signale un prix, un stock ou des horaires faux ; l'officine traite le
+      signalement sans connaître l'identité du patient.<div class="routes"><div class="rt"><span class="m m-post">POST</span><code>/api/signalements</code> <span class="qui">Patient</span> <span class="et et-new">nouvelle</span> <span class="note">{ pharmacieId, type, offreId?, message }</span></div><div class="rt"><span class="m m-get">GET</span><code>/api/officine/signalements</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span></div><div class="rt"><span class="m m-post">POST</span><code>/api/officine/signalements/{id}/traiter</code> <span class="qui">Officine</span> <span class="et et-new">nouvelle</span> <span class="note">{ reponse }</span></div></div></td><td class="prio">P3</td><td><span class="tag acoder">À CODER</span></td></tr>
+  </table>
+</div>
+
+<!-- ============ JONCTIONS ============ -->
+<div class="bloc">
+  <h2>3. Points de jonction entre blocs</h2>
+  <p>Ces fonctionnalités appartiennent à des blocs différents mais <b>doivent être codées ensemble</b>, souvent dans la même transaction.
+  Les responsables des blocs concernés se mettent d'accord sur l'interface <b>avant</b> de coder.</p>
+  <table class="jonction">
+    <tr><th style="width:42mm">Moment</th><th>Fonctionnalités liées</th><th>Ce qui doit se passer ensemble</th></tr>
+    <tr><td>Créer une réservation</td><td>RES-01 · STK-02 · ORD-07 · PAR-01 · AUD-01 · AUD-04</td><td>Vérifier le stock et le reliquat, bloquer, tracer : tout réussit ou rien.</td></tr>
+    <tr><td>Délivrer</td><td>RES-04 · STK-02 · ORD-07 · REG-02 · AUD-01</td><td>Diminuer le stock, enregistrer la délivrance, mettre à jour l'ordonnance, émettre le reçu : une seule transaction.</td></tr>
+    <tr><td>Annuler une ordonnance</td><td>ORD-04 · RES-05 · NOT-01</td><td>Annuler le reliquat, libérer les réservations ouvertes, prévenir le patient.</td></tr>
+    <tr><td>Expirer</td><td>RES-05 · ORD-06 · PAR-03</td><td>Les tâches planifiées ne doivent pas se marcher dessus (verrou optimiste).</td></tr>
+    <tr><td>Retirer un droit</td><td>IDN-05 · IDN-06 · PHA-02 · IDN-07</td><td>Suspension ou retrait d'un employé : effet en moins de 60 s sur toutes les actions.</td></tr>
+    <tr><td>Stock qui revient</td><td>STK-02 · NOT-04</td><td>Le passage de 0 à disponible déclenche les alertes, une seule fois.</td></tr>
+    <tr><td>Stock bas</td><td>STK-02 · STK-03 · NOT-01</td><td>Prévenir uniquement le personnel de l'officine concernée.</td></tr>
+    <tr><td>Transférer une ordonnance</td><td>PAR-02 · RES-06</td><td>Nouvelle demande et nouveau partage, rien de bloqué en double.</td></tr>
+  </table>
+
+  <h3>Tests à automatiser absolument</h3>
+  <ul>
+    <li><b>Dernière boîte</b> : deux réservations simultanées, une seule acceptée, jamais de stock négatif.</li>
+    <li><b>Deux officines, une ordonnance</b> : délivré + engagé ne dépasse jamais le prescrit.</li>
+    <li><b>Collisions</b> : expiration, annulation et délivrance au même moment → une seule gagne.</li>
+    <li><b>Rejeu</b> : la même commande envoyée deux fois ne s'exécute qu'une fois.</li>
+    <li><b>Droits</b> : pour chaque rôle, essayer d'accéder aux objets d'un autre utilisateur ou d'une autre officine.</li>
+    <li><b>Fichiers</b> : type invalide, fichier trop gros, faux PDF.</li>
+    <li><b>Performance</b> : recherche en moins d'1 s (95 % des requêtes) avec 50 officines, 2 000 offres, 50 utilisateurs simultanés.</li>
+  </ul>
+</div>
+
+<!-- ============ ORGANISATION ============ -->
+<div class="bloc">
+  <h2>4. Organisation proposée</h2>
+  <h3>Répartition à 5 personnes</h3>
+  <table>
+    <tr><th style="width:12mm">Lot</th><th style="width:48mm">Blocs</th><th>Fonctionnalités</th><th style="width:30mm">Attend</th></tr>
+    <tr><td class="id">A</td><td>Bloc 1 · Comptes, rôles et droits</td><td>IDN-01 à 08, PHA-01, PHA-02</td><td class="deps">Clé Yowyob</td></tr>
+    <tr><td class="id">B</td><td>Bloc 2 · Catalogue, stock, recherche</td><td>REF-*, STK-*, PHA-03, PHA-04, REC-*</td><td class="deps">A (IDN-07)</td></tr>
+    <tr><td class="id">C</td><td>Bloc 3 · Ordonnances</td><td>ORD-*, PAR-*, PAP-*</td><td class="deps">A, B (référentiel)</td></tr>
+    <tr><td class="id">D</td><td>Bloc 4 · Réservation, délivrance, reçu</td><td>RES-*, REG-*</td><td class="deps">B (stock), C (reliquat)</td></tr>
+    <tr><td class="id">E</td><td>Blocs 5, 6, 7 · Notifications, traçabilité, administration</td><td>NOT-*, MSG-01, AUD-*, TEC-*, ADM-01, CNF-*, SIG-01</td><td class="deps">Fournit les briques à tous</td></tr>
+  </table>
+  <p><b>À 4 personnes :</b> le lot E est partagé. A prend l'audit et l'idempotence (AUD, TEC-01) ; D prend les notifications (NOT) ;
+  les P3 sont reportés.</p>
+
+  <h3>Ordre de travail</h3>
+  <table>
+    <tr><th style="width:28mm">Quand</th><th>Quoi</th></tr>
+    <tr><td><b>Semaine 1</b></td><td>Faire valider les décisions par l'encadrant. Obtenir la clé Yowyob. Chaque lot écrit ses interfaces
+      (ports et contrats d'API) avec une fausse implémentation pour que personne n'attende personne. Le lot E livre l'audit,
+      l'idempotence, la pagination et le verrou optimiste ; le lot A livre IDN-07.</td></tr>
+    <tr><td><b>Semaines 2-3</b></td><td>Toutes les fonctionnalités P1, avec leurs tests.</td></tr>
+    <tr><td><b>Semaine 4</b></td><td>Intégration : parcours complet « ordonnance → partage → réservation → délivrance → reçu » ; tests de
+      concurrence ; collection Postman.</td></tr>
+    <tr><td><b>Ensuite</b></td><td>Les P2, puis les P3 si le temps le permet.</td></tr>
+  </table>
+
+  <h3>Règles d'équipe</h3>
+  <ul>
+    <li>Chaque bloc possède ses tables ; on passe par les interfaces des autres blocs, jamais directement par leurs tables.</li>
+    <li>Une branche Git par fonctionnalité, nommée avec son identifiant (ex. <span class="api">feature/RES-01-demande</span>).</li>
+    <li>Une fonctionnalité est terminée quand ses règles sont testées et qu'elle apparaît dans Swagger et dans Postman.</li>
+    <li>Aucun secret dans Git (fichier <span class="api">.env</span> local uniquement).</li>
+  </ul>
+
+  <div class="box ok"><b class="t">Déjà en place dans le backend actuel</b>
+  Inscription et connexion (Yowyob ou mode développement), validation des officines, profil d'officine, recherche avec distance
+  et prix, itinéraire, dépôt de fichiers contrôlé, notifications simples, statistiques simples. Ce code sert de base, mais le stock,
+  les médicaments (aujourd'hui propres à chaque officine) et les réservations (un seul médicament, sans blocage) doivent être
+  refaits selon ce document.</div>
+</div>
+
+<!-- ============ ANNEXE ROUTES ============ -->
+<div class="bloc annexe">
+  <h2>5. Toutes les routes de l'API</h2>
+  <div class="box"><b class="t">Règles communes à toutes les routes</b>
+  Préfixe <code>/api</code> · JSON en UTF-8 · jeton dans l'en-tête <code>Authorization: Bearer &lt;jeton&gt;</code><br>
+  Listes : <code>?page=0&amp;taille=20&amp;tri=champ,asc</code> ; réponse <code>{ contenu[], page, taille, total }</code><br>
+  Commandes (POST, PUT, PATCH, DELETE) : en-tête <code>Idempotency-Key</code> (un UUID par action, réutilisé si on renvoie la même action)<br>
+  Changement de statut : envoyer la <code>version</code> lue ; si quelqu'un a modifié entre-temps → <b>409</b>, il faut relire<br>
+  Erreurs : <b>400</b> données invalides · <b>401</b> non connecté · <b>403</b> rôle insuffisant · <b>404</b> introuvable ou objet d'un
+  tiers · <b>409</b> transition interdite ou conflit · <b>413</b> fichier trop gros · <b>415</b> type de fichier refusé<br>
+  Format d'erreur : celui décrit dans <code>API_ROUTES.md</code> (inchangé).</div>
+  <h3>Bloc 1 · Comptes, rôles et droits</h3>
+  <table>
+    <tr><th style="width:14mm">Méthode</th><th>Route</th><th style="width:30mm">Qui</th><th style="width:16mm">ID</th><th style="width:18mm">État</th></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/auth/register</code></td><td class="qui">Public</td><td class="id">IDN-01</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/auth/verify</code></td><td class="qui">Public</td><td class="id">IDN-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/auth/verify/renvoyer</code></td><td class="qui">Public</td><td class="id">IDN-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/auth/login</code></td><td class="qui">Public</td><td class="id">IDN-02</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/auth/refresh</code></td><td class="qui">Public</td><td class="id">IDN-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/auth/logout</code></td><td class="qui">Connecté</td><td class="id">IDN-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/auth/me</code></td><td class="qui">Connecté</td><td class="id">IDN-02</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/patients/me</code></td><td class="qui">Patient</td><td class="id">IDN-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-put">PUT</span></td><td><code>/api/patients/me</code></td><td class="qui">Patient</td><td class="id">IDN-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/habilitations</code></td><td class="qui">Connecté</td><td class="id">IDN-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/habilitations/me</code></td><td class="qui">Connecté</td><td class="id">IDN-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/admin/habilitations?statut=</code></td><td class="qui">Admin</td><td class="id">IDN-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/habilitations/{id}/valider</code></td><td class="qui">Admin</td><td class="id">IDN-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/habilitations/{id}/rejeter</code></td><td class="qui">Admin</td><td class="id">IDN-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/habilitations/{id}/suspendre</code></td><td class="qui">Admin</td><td class="id">IDN-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/habilitations/{id}/reactiver</code></td><td class="qui">Admin</td><td class="id">IDN-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/officine/personnel</code></td><td class="qui">Titulaire</td><td class="id">IDN-06</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/officine/personnel</code></td><td class="qui">Titulaire</td><td class="id">IDN-06</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-delete">DELETE</span></td><td><code>/api/officine/personnel/{id}</code></td><td class="qui">Titulaire</td><td class="id">IDN-06</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/auth/contextes</code></td><td class="qui">Connecté</td><td class="id">IDN-08</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/auth/contexte</code></td><td class="qui">Connecté</td><td class="id">IDN-08</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/pharmacies</code></td><td class="qui">Connecté</td><td class="id">PHA-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/admin/pharmacies?statut=</code></td><td class="qui">Admin</td><td class="id">PHA-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/pharmacies/{id}/valider</code></td><td class="qui">Admin</td><td class="id">PHA-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/pharmacies/{id}/rejeter</code></td><td class="qui">Admin</td><td class="id">PHA-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/pharmacies/{id}/suspendre</code></td><td class="qui">Admin</td><td class="id">PHA-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/pharmacies/{id}/rouvrir</code></td><td class="qui">Admin</td><td class="id">PHA-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+  </table>
+  <h3>Bloc 2 · Catalogue, stock et recherche</h3>
+  <table>
+    <tr><th style="width:14mm">Méthode</th><th>Route</th><th style="width:30mm">Qui</th><th style="width:16mm">ID</th><th style="width:18mm">État</th></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/referentiel?q=&amp;page=&amp;taille=</code></td><td class="qui">Public</td><td class="id">REF-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/referentiel/{id}</code></td><td class="qui">Public</td><td class="id">REF-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/referentiel/propositions</code></td><td class="qui">Titulaire</td><td class="id">REF-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/admin/referentiel/propositions</code></td><td class="qui">Admin</td><td class="id">REF-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/referentiel/propositions/{id}/publier</code></td><td class="qui">Admin</td><td class="id">REF-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/referentiel/propositions/{id}/rejeter</code></td><td class="qui">Admin</td><td class="id">REF-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/referentiel/suggestions?q=</code></td><td class="qui">Public</td><td class="id">REF-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/officine/offres?page=</code></td><td class="qui">Officine</td><td class="id">STK-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/officine/offres</code></td><td class="qui">Titulaire</td><td class="id">STK-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-put">PUT</span></td><td><code>/api/officine/offres/{id}</code></td><td class="qui">Titulaire</td><td class="id">STK-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/officine/offres/{id}/mouvements</code></td><td class="qui">Officine</td><td class="id">STK-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/officine/offres/{id}/mouvements</code></td><td class="qui">Officine</td><td class="id">STK-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/officine/stock?sousSeuil=</code></td><td class="qui">Officine</td><td class="id">STK-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/pharmacies/{id}/offres</code></td><td class="qui">Public</td><td class="id">STK-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/officine/offres/{id}/desactiver</code></td><td class="qui">Titulaire</td><td class="id">STK-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/officine/offres/{id}/reactiver</code></td><td class="qui">Titulaire</td><td class="id">STK-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/pharmacies</code></td><td class="qui">Public</td><td class="id">PHA-03</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/pharmacies/{id}</code></td><td class="qui">Public</td><td class="id">PHA-03</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/pharmacies/me</code></td><td class="qui">Officine</td><td class="id">PHA-03</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-put">PUT</span></td><td><code>/api/pharmacies/me</code></td><td class="qui">Titulaire</td><td class="id">PHA-03</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-put">PUT</span></td><td><code>/api/pharmacies/me/photos</code></td><td class="qui">Titulaire</td><td class="id">PHA-03</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/pharmacies/{id}/horaires</code></td><td class="qui">Public</td><td class="id">PHA-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/pharmacies/de-garde?date=</code></td><td class="qui">Public</td><td class="id">PHA-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-put">PUT</span></td><td><code>/api/officine/horaires</code></td><td class="qui">Titulaire</td><td class="id">PHA-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/officine/gardes</code></td><td class="qui">Titulaire</td><td class="id">PHA-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/gardes/{id}/valider</code></td><td class="qui">Admin</td><td class="id">PHA-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/gardes/{id}/rejeter</code></td><td class="qui">Admin</td><td class="id">PHA-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/recherche?q=&amp;lat=&amp;lon=</code></td><td class="qui">Public</td><td class="id">REC-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/recherche?…&amp;tri=distance|prix|combine&amp;rayon=&amp;quartier=&amp;page=&amp;taille=</code></td><td class="qui">Public</td><td class="id">REC-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/geo/recherche?q=</code></td><td class="qui">Public</td><td class="id">REC-02</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/geo/inverse?lat=&amp;lon=</code></td><td class="qui">Public</td><td class="id">REC-02</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/recherche/ordonnance/{prescriptionId}?lat=&amp;lon=</code></td><td class="qui">Patient</td><td class="id">REC-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/pharmacies/{id}/itineraire?lat=&amp;lon=</code></td><td class="qui">Public</td><td class="id">REC-04</td><td><span class="et et-ok">existe</span></td></tr>
+  </table>
+  <h3>Bloc 3 · Ordonnances</h3>
+  <table>
+    <tr><th style="width:14mm">Méthode</th><th>Route</th><th style="width:30mm">Qui</th><th style="width:16mm">ID</th><th style="width:18mm">État</th></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/prescriptions</code></td><td class="qui">Médecin</td><td class="id">ORD-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-put">PUT</span></td><td><code>/api/prescriptions/{id}/lignes</code></td><td class="qui">Médecin</td><td class="id">ORD-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-delete">DELETE</span></td><td><code>/api/prescriptions/{id}</code></td><td class="qui">Médecin</td><td class="id">ORD-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/prescriptions/{id}/emettre</code></td><td class="qui">Médecin</td><td class="id">ORD-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/prescriptions?statut=&amp;page=</code></td><td class="qui">Patient, Médecin, Officine</td><td class="id">ORD-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/prescriptions/{id}</code></td><td class="qui">Patient, Médecin, Officine</td><td class="id">ORD-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/prescriptions/{id}/annuler</code></td><td class="qui">Médecin</td><td class="id">ORD-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/prescriptions/{id}/remplacer</code></td><td class="qui">Médecin</td><td class="id">ORD-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/prescriptions/{id}/partages</code></td><td class="qui">Patient</td><td class="id">PAR-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-delete">DELETE</span></td><td><code>/api/prescriptions/{id}/partages/actif</code></td><td class="qui">Patient</td><td class="id">PAR-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/prescriptions/{id}/partages/transferer</code></td><td class="qui">Patient</td><td class="id">PAR-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/ordonnances-papier</code></td><td class="qui">Patient</td><td class="id">PAP-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/ordonnances-papier?page=</code></td><td class="qui">Patient, Officine</td><td class="id">PAP-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/ordonnances-papier/{id}</code></td><td class="qui">Patient, Officine</td><td class="id">PAP-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/ordonnances-papier/{id}/fichier</code></td><td class="qui">Patient, Officine</td><td class="id">PAP-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/ordonnances-papier/{id}/verification</code></td><td class="qui">Titulaire</td><td class="id">PAP-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/ordonnances-papier/{id}/transcription</code></td><td class="qui">Titulaire</td><td class="id">PAP-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+  </table>
+  <h3>Bloc 4 · Réservation, délivrance et reçu</h3>
+  <table>
+    <tr><th style="width:14mm">Méthode</th><th>Route</th><th style="width:30mm">Qui</th><th style="width:16mm">ID</th><th style="width:18mm">État</th></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations</code></td><td class="qui">Patient</td><td class="id">RES-01</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/accepter</code></td><td class="qui">Officine</td><td class="id">RES-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/refuser</code></td><td class="qui">Officine</td><td class="id">RES-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/preparer</code></td><td class="qui">Officine</td><td class="id">RES-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/prete</code></td><td class="qui">Officine</td><td class="id">RES-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/delivrer</code></td><td class="qui">Titulaire</td><td class="id">RES-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/annuler</code></td><td class="qui">Patient</td><td class="id">RES-05</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/reorienter</code></td><td class="qui">Patient</td><td class="id">RES-06</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/reservations?statut=&amp;page=</code></td><td class="qui">Patient, Officine, Admin</td><td class="id">RES-07</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/reservations/{id}</code></td><td class="qui">Patient, Officine</td><td class="id">RES-07</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/recus?page=</code></td><td class="qui">Patient, Officine</td><td class="id">REG-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/recus/{id}</code></td><td class="qui">Patient, Officine</td><td class="id">REG-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/recus/{id}/remplacer</code></td><td class="qui">Titulaire</td><td class="id">REG-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/recus/{id}/pdf</code></td><td class="qui">Patient, Officine</td><td class="id">REG-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+  </table>
+  <h3>Bloc 5 · Notifications et alertes</h3>
+  <table>
+    <tr><th style="width:14mm">Méthode</th><th>Route</th><th style="width:30mm">Qui</th><th style="width:16mm">ID</th><th style="width:18mm">État</th></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/notifications/me?nonLues=&amp;page=</code></td><td class="qui">Connecté</td><td class="id">NOT-02</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/notifications/me/non-lues</code></td><td class="qui">Connecté</td><td class="id">NOT-02</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-patch">PATCH</span></td><td><code>/api/notifications/{id}/lue</code></td><td class="qui">Connecté</td><td class="id">NOT-02</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-patch">PATCH</span></td><td><code>/api/notifications/me/lues</code></td><td class="qui">Connecté</td><td class="id">NOT-02</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/notifications/flux</code></td><td class="qui">Connecté</td><td class="id">NOT-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/alertes</code></td><td class="qui">Patient</td><td class="id">NOT-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/alertes</code></td><td class="qui">Patient</td><td class="id">NOT-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-delete">DELETE</span></td><td><code>/api/alertes/{id}</code></td><td class="qui">Patient</td><td class="id">NOT-04</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/reservations/{id}/messages</code></td><td class="qui">Patient, Officine</td><td class="id">MSG-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/reservations/{id}/messages</code></td><td class="qui">Patient, Officine</td><td class="id">MSG-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+  </table>
+  <h3>Bloc 6 · Traçabilité et socle technique</h3>
+  <table>
+    <tr><th style="width:14mm">Méthode</th><th>Route</th><th style="width:30mm">Qui</th><th style="width:16mm">ID</th><th style="width:18mm">État</th></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/admin/audit/verification</code></td><td class="qui">Admin, Auditeur</td><td class="id">AUD-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/audit?acteur=&amp;objet=&amp;du=&amp;au=&amp;page=</code></td><td class="qui">Connecté</td><td class="id">AUD-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/fichiers/{id}/lien</code></td><td class="qui">Connecté</td><td class="id">TEC-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/actuator/health</code></td><td class="qui">Public</td><td class="id">TEC-04</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/actuator/metrics</code></td><td class="qui">Admin</td><td class="id">TEC-04</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/swagger-ui.html</code></td><td class="qui">Public</td><td class="id">TEC-06</td><td><span class="et et-ok">existe</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/v3/api-docs</code></td><td class="qui">Public</td><td class="id">TEC-06</td><td><span class="et et-ok">existe</span></td></tr>
+  </table>
+  <h3>Bloc 7 · Administration et conformité</h3>
+  <table>
+    <tr><th style="width:14mm">Méthode</th><th>Route</th><th style="width:30mm">Qui</th><th style="width:16mm">ID</th><th style="width:18mm">État</th></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/admin/stats</code></td><td class="qui">Admin</td><td class="id">ADM-01</td><td><span class="et et-mod">à modifier</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/patients/me/export</code></td><td class="qui">Patient</td><td class="id">CNF-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/patients/me/effacement</code></td><td class="qui">Patient</td><td class="id">CNF-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/admin/effacements</code></td><td class="qui">Admin</td><td class="id">CNF-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/admin/effacements/{id}/decider</code></td><td class="qui">Admin</td><td class="id">CNF-02</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/officine/exports/stock.csv</code></td><td class="qui">Titulaire</td><td class="id">CNF-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/officine/exports/recus.csv?du=&amp;au=</code></td><td class="qui">Titulaire</td><td class="id">CNF-03</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/signalements</code></td><td class="qui">Patient</td><td class="id">SIG-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-get">GET</span></td><td><code>/api/officine/signalements</code></td><td class="qui">Officine</td><td class="id">SIG-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+    <tr><td><span class="m m-post">POST</span></td><td><code>/api/officine/signalements/{id}/traiter</code></td><td class="qui">Officine</td><td class="id">SIG-01</td><td><span class="et et-new">nouvelle</span></td></tr>
+  </table>
+  <h3>Anciennes routes à remplacer (pour le frontend)</h3>
+  <p class="small">Elles restent disponibles tant que le frontend n'est pas passé aux nouvelles, puis elles sont supprimées.</p>
+  <table>
+    <tr><th>Route actuelle</th><th>Nouvelle route</th><th style="width:22mm">ID</th></tr>
+    <tr><td><code>PATCH /api/pharmacies/{id}/status</code></td><td><code>POST /api/admin/pharmacies/{id}/valider · rejeter · suspendre · rouvrir</code></td><td class="id">PHA-02</td></tr>
+    <tr><td><code>GET /api/pharmacies/validated</code></td><td><code>GET /api/pharmacies (ne renvoie que les validées)</code></td><td class="id">PHA-03</td></tr>
+    <tr><td><code>GET /api/pharmacies/with-stocks · GET /api/pharmacies/{id}/details</code></td><td><code>GET /api/pharmacies/{id}/offres</code></td><td class="id">STK-04</td></tr>
+    <tr><td><code>GET /api/pharmacies/search</code></td><td><code>GET /api/recherche</code></td><td class="id">REC-01</td></tr>
+    <tr><td><code>GET /api/medicaments · GET /api/medicaments/{id}</code></td><td><code>GET /api/referentiel · GET /api/referentiel/{id}</code></td><td class="id">REF-01</td></tr>
+    <tr><td><code>GET /api/medicaments/search-advanced</code></td><td><code>GET /api/referentiel/suggestions</code></td><td class="id">REF-03</td></tr>
+    <tr><td><code>POST /api/medicaments · POST /api/medicaments/with-files</code></td><td><code>POST /api/officine/offres (produit existant) ou POST /api/referentiel/propositions</code></td><td class="id">STK-01 · REF-02</td></tr>
+    <tr><td><code>PUT /api/medicaments/{id}</code></td><td><code>POST /api/referentiel/propositions</code></td><td class="id">REF-02</td></tr>
+    <tr><td><code>PUT /api/medicaments/{id}/stock</code></td><td><code>PUT /api/officine/offres/{id} (prix, seuil) + POST /api/officine/offres/{id}/mouvements (quantité)</code></td><td class="id">STK-01 · STK-02</td></tr>
+    <tr><td><code>DELETE /api/medicaments/{id}/stock</code></td><td><code>POST /api/officine/offres/{id}/desactiver</code></td><td class="id">STK-05</td></tr>
+    <tr><td><code>PATCH /api/reservations/{id}/statut</code></td><td><code>POST /api/reservations/{id}/accepter · refuser · preparer · prete · delivrer · annuler</code></td><td class="id">RES-02 à 05</td></tr>
+    <tr><td><code>POST · GET /api/ordonnances, GET /api/ordonnances/{id}, /{id}/fichier</code></td><td><code>/api/ordonnances-papier (mêmes opérations)</code></td><td class="id">PAP-01</td></tr>
+    <tr><td><code>PATCH /api/ordonnances/{id}/statut</code></td><td><code>POST /api/ordonnances-papier/{id}/verification</code></td><td class="id">PAP-02</td></tr>
+    <tr><td><code>GET /uploads/... (fichiers privés)</code></td><td><code>GET /api/fichiers/{id}/lien</code></td><td class="id">TEC-03</td></tr>
+  </table>
+</div>
+
+</body>
+</html>
