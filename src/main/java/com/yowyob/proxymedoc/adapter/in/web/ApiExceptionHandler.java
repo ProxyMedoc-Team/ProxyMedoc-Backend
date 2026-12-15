@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -61,7 +62,17 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public Mono<ResponseEntity<Map<String, Object>>> argument(IllegalArgumentException e) {
-        return reponse(HttpStatus.BAD_REQUEST, String.valueOf(e.getMessage()), null);
+        return reponse(HttpStatus.BAD_REQUEST, e.getMessage() == null ? "Requête invalide." : e.getMessage(), null);
+    }
+
+    /**
+     * Contrainte d'unicité ou d'intégrité violée en base (ex. deux inscriptions simultanées avec le
+     * même email) : conflit, sans exposer le détail SQL.
+     */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> integrite(DataIntegrityViolationException e) {
+        LOGGER.warn("Contrainte d'intégrité violée : {}", e.getMostSpecificCause().getMessage());
+        return reponse(HttpStatus.CONFLICT, "Cette ressource existe déjà ou est encore utilisée.", null);
     }
 
     @ExceptionHandler(IdentifiantsInvalidesException.class)

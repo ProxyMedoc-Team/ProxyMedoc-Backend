@@ -83,7 +83,17 @@ public class ProfilService implements ProfilsUseCase {
     @Override
     @Transactional
     public Mono<ProfilCree> inscrire(DemandeInscription d, Identite identite, String bearer) {
-        String email = (d.email() == null || d.email().isBlank() ? identite.email() : d.email()).trim().toLowerCase(Locale.ROOT);
+        // L'email du profil est celui du compte authentifié (jeton vérifié), jamais celui saisi dans
+        // le formulaire : sinon on pourrait s'attribuer l'adresse d'un autre, voire une adresse de
+        // ADMIN_EMAILS et donc le rôle ADMIN.
+        String emailCompte = normaliser(identite.email());
+        String emailSaisi = normaliser(d.email());
+        if (!emailCompte.isEmpty() && !emailSaisi.isEmpty() && !emailSaisi.equals(emailCompte)) {
+            return Mono.error(new IllegalArgumentException("L'adresse email doit être celle du compte connecté"));
+        }
+        String email = emailCompte.isEmpty() ? emailSaisi : emailCompte;
+        // Promotion ADMIN uniquement sur l'email porté par le jeton, jamais sur une saisie.
+        boolean adminConfigure = !emailCompte.isEmpty() && estAdminConfigure(emailCompte);
         String role = role(d);
         Mono<Boolean> dejaInscrit = utilisateurs.findByKernelSubject(identite.subject()).hasElement();
         Mono<Boolean> emailPris = utilisateurs.findByEmail(email).hasElement();
@@ -106,7 +116,7 @@ public class ProfilService implements ProfilsUseCase {
             u.setDateInscription(LocalDate.now());
             if (role.equals("patient")) {
                 // Une adresse de ADMIN_EMAILS qui s'inscrit (mode développement) devient administrateur.
-                u.setRole(estAdminConfigure(email) ? Role.ADMIN : Role.PATIENT);
+                u.setRole(adminConfigure ? Role.ADMIN : Role.PATIENT);
                 return utilisateurs.save(u).map(saved -> new ProfilCree(saved, null));
             }
             u.setRole(Role.PHARMACIE);
@@ -126,6 +136,10 @@ public class ProfilService implements ProfilsUseCase {
     @Override
     public Mono<Void> verifier(DemandeInscription d) {
         return verifier(d, d.email() == null ? "" : d.email().trim().toLowerCase(Locale.ROOT));
+    }
+
+    private static String normaliser(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
     }
 
     private static String role(DemandeInscription d) {

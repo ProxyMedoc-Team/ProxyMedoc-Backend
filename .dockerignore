@@ -1,0 +1,15 @@
+# Contexte de build Docker : ni secrets, ni fichiers inutiles.
+.env
+.env.*
+!.env.example
+*.local.properties
+application-local.*
+.git
+.github
+target
+uploads
+donnees-test
+.idea
+.vscode
+*.iml
+node_modules
