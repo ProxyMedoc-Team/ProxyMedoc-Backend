@@ -6,6 +6,18 @@ services:
     env_file:
       - path: .env
         required: false
+    # La base est le service « postgres » ci-dessous (postgresql: dedicated dans .yowyob/infrastructure.yaml).
+    # Ces valeurs priment sur le .env, dont DB_HOST=localhost ne vaut que hors Docker.
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      UPLOAD_DIR: /app/uploads
+    # Photos, documents légaux et ordonnances : doivent survivre au remplacement du conteneur.
+    volumes:
+      - proxymedoc-uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health/readiness >/dev/null || exit 1"]
       interval: 15s
@@ -33,9 +45,12 @@ services:
       POSTGRES_DB: ${DB_NAME:?DB_NAME required}
       POSTGRES_USER: ${DB_USERNAME:?DB_USERNAME required}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD required}
-    volumes: [postgres-data:/var/lib/postgresql/data]
+    # PostgreSQL 18 : monter le dossier parent (PGDATA = /var/lib/postgresql/18/docker) ; l'image
+    # refuse de démarrer avec un volume sur l'ancien chemin /var/lib/postgresql/data.
+    volumes: [postgres-data:/var/lib/postgresql]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $POSTGRES_USER -d $POSTGRES_DB"]
+      # $$ : variables lues dans le conteneur, pas interpolées par Compose.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -50,3 +65,4 @@ networks:
 
 volumes:
   postgres-data:
+  proxymedoc-uploads:

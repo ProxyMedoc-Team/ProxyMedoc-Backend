@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
@@ -118,5 +119,29 @@ class ProfilServiceTest {
         when(utilisateurs.findByKernelSubject("kernel-4")).thenReturn(Mono.just(new Utilisateur()));
         StepVerifier.create(service.inscrire(demande("patient", null, null), new Identite("kernel-4", "paul@test.cm"), null))
                 .expectErrorMatches(e -> e.getMessage().contains("déjà un profil")).verify();
+    }
+
+    /** Faille B1 : un compte connecté ne peut pas s'attribuer une adresse de ADMIN_EMAILS. */
+    @Test
+    void uneAdresseAdminSaisieParUnAutreCompteEstRefusee() {
+        StepVerifier.create(service.inscrire(demandeAvecEmail("patient", "admin@proxymedoc.cm"),
+                        new Identite("kernel-attaquant", "pirate@test.cm"), "jeton"))
+                .expectErrorMatches(e -> e instanceof IllegalArgumentException
+                        && e.getMessage().contains("celle du compte connecté"))
+                .verify();
+        verify(utilisateurs, never()).save(any());
+    }
+
+    @Test
+    void lEmailDuProfilEstCeluiDuJetonQuandLaSaisieEstVide() {
+        var cree = service.inscrire(demandeAvecEmail("patient", ""), new Identite("kernel-5", "Paul@Test.cm"), "jeton").block();
+        assertThat(cree.utilisateur().getEmail()).isEqualTo("paul@test.cm");
+        assertThat(cree.utilisateur().getRole()).isEqualTo(Role.PATIENT);
+    }
+
+    @Test
+    void sansEmailDansLeJetonLaSaisieNePromeutJamaisAdmin() {
+        var cree = service.inscrire(demandeAvecEmail("patient", "admin@proxymedoc.cm"), new Identite("kernel-6", null), "jeton").block();
+        assertThat(cree.utilisateur().getRole()).isEqualTo(Role.PATIENT);
     }
 }
