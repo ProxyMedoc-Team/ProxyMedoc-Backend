@@ -1,3 +1,5 @@
 databaseChangeLog:
   - include:
       file: db/changelog/001-schema-proxymedoc.sql
+  - include:
+      file: db/changelog/002-stock-bloque-et-verrous.sql

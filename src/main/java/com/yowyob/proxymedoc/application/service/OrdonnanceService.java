@@ -44,7 +44,8 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     }
 
     @Override
-    @Transactional
+    // Pas de transaction autour de l'écriture du fichier : une seule sauvegarde en base suit,
+    // et on évite de garder une connexion R2DBC pendant l'I/O disque.
     public Mono<OrdonnanceDetaillee> envoyer(Utilisateur patient, Long pharmacieId, FichierEnvoye fichier) {
         if (patient == null || !patient.estPatient()) {
             return Mono.error(new AccesRefuseException("Réservé aux patients"));

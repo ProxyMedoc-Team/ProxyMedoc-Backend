@@ -3,10 +3,12 @@ package com.yowyob.proxymedoc.application.service;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +16,8 @@ import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import com.yowyob.proxymedoc.application.port.in.ReservationsUseCase.ReservationDetaillee;
 import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
@@ -49,7 +53,10 @@ class ReservationServiceTest {
         stocks = mock(StockRepositoryPort.class);
         utilisateurs = mock(UtilisateurRepositoryPort.class);
         notificateur = mock(Notificateur.class);
-        service = new ReservationService(reservations, medicaments, pharmacies, stocks, utilisateurs, notificateur);
+        TransactionalOperator transaction = mock(TransactionalOperator.class);
+        when(transaction.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
+        service = new ReservationService(reservations, medicaments, pharmacies, stocks, utilisateurs, notificateur,
+                transaction);
 
         when(medicaments.findById(5L)).thenReturn(Mono.just(medicament(5, 10L, "Amoxicilline", "500 mg")));
         when(medicaments.findAllById(any())).thenReturn(Flux.just(medicament(5, 10L, "Amoxicilline", "500 mg")));
@@ -64,6 +71,51 @@ class ReservationServiceTest {
         });
         when(notificateur.notifier(anyLong(), any(), any())).thenReturn(Mono.empty());
         when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
+        when(stocks.bloquer(anyLong(), anyLong(), anyInt())).thenReturn(Mono.just(true));
+        when(stocks.liberer(anyLong(), anyLong(), anyInt())).thenReturn(Mono.empty());
+        when(stocks.consommer(anyLong(), anyLong(), anyInt())).thenReturn(Mono.just(true));
+    }
+
+    private Reservation validee(int quantite) {
+        Reservation r = Reservation.creer(1L, medicament(5, 10L, "Amoxicilline", "500 mg"), 10L, 4, quantite, null);
+        r.setId(42L);
+        r.changerStatut(pharmacien(2, 10L), StatutReservation.VALIDE, null);
+        return r;
+    }
+
+    @Test
+    void leRetraitSortLesUnitesBloqueesDuStock() {
+        when(reservations.findById(42L)).thenReturn(Mono.just(validee(2)));
+
+        service.changerStatut(42L, pharmacien(2, 10L), StatutReservation.RETIREE, null).block();
+
+        verify(stocks).consommer(5L, 10L, 2);
+        verify(stocks, never()).liberer(anyLong(), anyLong(), anyInt());
+    }
+
+    @Test
+    void leRetraitEchoueSiLeStockNeContientPlusLesUnites() {
+        when(reservations.findById(42L)).thenReturn(Mono.just(validee(2)));
+        when(stocks.consommer(5L, 10L, 2)).thenReturn(Mono.just(false));
+
+        StepVerifier.create(service.changerStatut(42L, pharmacien(2, 10L), StatutReservation.RETIREE, null))
+                .expectErrorMatches(e -> e instanceof IllegalStateException && e.getMessage().contains("incohérent"))
+                .verify();
+    }
+
+    @Test
+    void unConflitNAnnulePasLesAutresExpirations() {
+        Reservation enConflit = Reservation.creer(1L, medicament(5, 10L, "Amoxicilline", "500 mg"), 10L, 4, 1, null);
+        enConflit.setId(41L);
+        enConflit.setDateExpiration(LocalDate.now().minusDays(2));
+        Reservation ok = Reservation.creer(1L, medicament(5, 10L, "Amoxicilline", "500 mg"), 10L, 4, 1, null);
+        ok.setId(42L);
+        ok.setDateExpiration(LocalDate.now().minusDays(2));
+        when(reservations.findByStatutInAndDateExpirationBefore(any(), any())).thenReturn(Flux.just(enConflit, ok));
+        when(reservations.save(enConflit)).thenReturn(Mono.error(new OptimisticLockingFailureException("conflit")));
+
+        assertThat(service.expirerEchues().block()).isEqualTo(1L);
+        verify(notificateur).notifier(eq(1L), eq(TypeNotification.RESERVATION), contains("a expiré"));
     }
 
     @Test
@@ -72,7 +124,28 @@ class ReservationServiceTest {
         assertThat(d.reservation().getQuantite()).isEqualTo(3);
         assertThat(d.medicamentNom()).isEqualTo("Amoxicilline");
         assertThat(d.patientNom()).isEqualTo("Awa Patient1");
+        verify(stocks).bloquer(5L, 10L, 3);
         verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.RESERVATION), contains("3 × Amoxicilline"));
+    }
+
+    @Test
+    void siLeStockChangeEntreTempsLaReservationEchoue() {
+        when(stocks.bloquer(5L, 10L, 1)).thenReturn(Mono.just(false));
+        StepVerifier.create(service.creer(patient, 5L, 10L, 1, null))
+                .expectErrorMatches(e -> e instanceof IllegalArgumentException
+                        && e.getMessage().contains("changé entre-temps"))
+                .verify();
+    }
+
+    @Test
+    void annulerLibereLeStockBloque() {
+        Reservation r = Reservation.creer(1L, medicament(5, 10L, "Amoxicilline", "500 mg"), 10L, 4, 2, null);
+        r.setId(42L);
+        when(reservations.findById(42L)).thenReturn(Mono.just(r));
+
+        service.changerStatut(42L, patient, StatutReservation.ANNULEE, null).block();
+
+        verify(stocks).liberer(5L, 10L, 2);
     }
 
     @Test
@@ -114,6 +187,7 @@ class ReservationServiceTest {
         when(reservations.findByStatutInAndDateExpirationBefore(any(), any())).thenReturn(Flux.fromIterable(List.of(r)));
         assertThat(service.expirerEchues().block()).isEqualTo(1L);
         assertThat(r.getStatut()).isEqualTo(StatutReservation.EXPIREE);
+        verify(stocks).liberer(5L, 10L, 1);
         verify(notificateur).notifier(eq(1L), eq(TypeNotification.RESERVATION), contains("a expiré"));
     }
 }

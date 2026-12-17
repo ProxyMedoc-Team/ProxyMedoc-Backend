@@ -89,13 +89,16 @@ public class AuthController {
 
     /**
      * Si la requête porte déjà un jeton Kernel valide (compte créé ailleurs, sans profil), on crée
-     * seulement le profil ; sinon on crée d'abord le compte dans le Kernel.
+     * seulement le profil ; sinon on crée d'abord le compte dans le Kernel. La validation utilise
+     * l'email du jeton quand il existe : le champ n'est donc requis que pour une vraie inscription.
      */
     private Mono<Map<String, Object>> inscrire(Map<String, String> c, FichierEnvoye agrement, FichierEnvoye rc,
                                                List<FichierEnvoye> photos) {
         DemandeInscription demande = demande(c, agrement, rc, photos);
-        return profils.verifier(demande)
-                .then(courant.session().map(Optional::of).defaultIfEmpty(Optional.empty()))
+        return courant.session().map(Optional::of).defaultIfEmpty(Optional.empty())
+                .flatMap(session -> profils.verifier(demande,
+                                session.map(SessionUtilisateur::email).orElse(demande.email()))
+                        .thenReturn(session))
                 .flatMap(session -> session.isPresent()
                         ? Mono.just(new Compte(new Identite(session.get().subject(), session.get().email()),
                                 new Jetons(session.get().jeton(), null)))

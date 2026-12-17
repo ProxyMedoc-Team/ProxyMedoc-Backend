@@ -27,7 +27,6 @@ démonstration (pharmacies et médicaments à Yaoundé). C'est le mode à utilis
 ```bash
 git clone https://github.com/nzadensangou/ProxyMedoc-Backend.git
 cd ProxyMedoc-Backend
-git checkout portage-backend        # tant que la branche n'est pas fusionnée dans main
 git checkout -b feature/ma-tache    # travailler sur sa propre branche
 ```
 
@@ -65,7 +64,8 @@ CREATE DATABASE proxymedoc OWNER proxymedoc;
 Puis :
 
 ```bash
-./mvnw test              # tests unitaires et de sécurité, sans base
+./mvnw test              # tests unitaires et de sécurité ; ceux sur PostgreSQL démarrent
+                         # un conteneur si Docker tourne, sinon ils sont ignorés
 ./mvnw spring-boot:run   # Liquibase crée les tables au premier démarrage
 ```
 
@@ -89,7 +89,7 @@ Créer un compte avec `POST /api/auth/register` (voir API_ROUTES.md), puis se co
 
 ### Règles d'équipe
 
-- Une branche par tâche, partie de `portage-backend` (puis de `main` après fusion), et une pull request pour revenir.
+- Une branche par tâche, partie de `main`, et une pull request pour revenir.
 - Ne jamais commiter `.env`, `application-local.properties` ni le dossier `uploads/`.
 - Toute modification de base passe par un **nouveau** fichier Liquibase dans
   `src/main/resources/db/changelog/` (ne jamais modifier un fichier déjà fusionné), ajouté à

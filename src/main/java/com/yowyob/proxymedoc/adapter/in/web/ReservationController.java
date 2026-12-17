@@ -53,7 +53,7 @@ public class ReservationController {
                 .map(Payloads::reservation);
     }
 
-    /** {"statut": "VALIDE|REFUSEE|ANNULEE", "motif": "..."} : pharmacie confirme ou refuse, patient annule. */
+    /** {"statut": "VALIDE|REFUSEE|RETIREE|ANNULEE", "motif": "..."} : pharmacie confirme, refuse ou enregistre le retrait ; patient annule. */
     @PatchMapping("/{id}/statut")
     public Mono<Map<String, Object>> changerStatut(@PathVariable Long id, @Valid @RequestBody StatutRequest requete) {
         StatutReservation statut = requete.en(StatutReservation.class);

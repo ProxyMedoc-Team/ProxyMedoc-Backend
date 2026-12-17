@@ -32,10 +32,15 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: health,info
 
 springdoc:
+  # Documentation interactive : pratique en développement, désactivée en production
+  # (SPRINGDOC_ENABLED=false dans docker-compose.prod.yml).
+  api-docs:
+    enabled: ${SPRINGDOC_ENABLED:true}
   swagger-ui:
+    enabled: ${SPRINGDOC_ENABLED:true}
     path: /swagger-ui.html
 
 yowyob:

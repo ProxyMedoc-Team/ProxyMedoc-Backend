@@ -5,6 +5,8 @@ public enum StatutReservation {
     VALIDE,
     REFUSEE,
     ANNULEE,
+    /** Retirée au comptoir : les unités bloquées sont sorties du stock. */
+    RETIREE,
     /** Date d'expiration dépassée sans retrait. */
     EXPIREE
 }

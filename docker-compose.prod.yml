@@ -12,6 +12,8 @@ services:
       DB_HOST: postgres
       DB_PORT: "5432"
       UPLOAD_DIR: /app/uploads
+      # Swagger/OpenAPI ne doit pas être exposé en production.
+      SPRINGDOC_ENABLED: "false"
     # Photos, documents légaux et ordonnances : doivent survivre au remplacement du conteneur.
     volumes:
       - proxymedoc-uploads:/app/uploads

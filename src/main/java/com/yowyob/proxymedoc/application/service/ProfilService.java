@@ -97,7 +97,7 @@ public class ProfilService implements ProfilsUseCase {
         String role = role(d);
         Mono<Boolean> dejaInscrit = utilisateurs.findByKernelSubject(identite.subject()).hasElement();
         Mono<Boolean> emailPris = utilisateurs.findByEmail(email).hasElement();
-        return verifier(d, email).then(Mono.zip(dejaInscrit, emailPris)).flatMap(t -> {
+        return verifierNormalise(d, email).then(Mono.zip(dejaInscrit, emailPris)).flatMap(t -> {
             if (t.getT1()) {
                 return Mono.error(new IllegalArgumentException("Ce compte a déjà un profil ProxyMédoc"));
             }
@@ -134,8 +134,8 @@ public class ProfilService implements ProfilsUseCase {
     }
 
     @Override
-    public Mono<Void> verifier(DemandeInscription d) {
-        return verifier(d, d.email() == null ? "" : d.email().trim().toLowerCase(Locale.ROOT));
+    public Mono<Void> verifier(DemandeInscription d, String email) {
+        return verifierNormalise(d, normaliser(email));
     }
 
     private static String normaliser(String email) {
@@ -146,7 +146,7 @@ public class ProfilService implements ProfilsUseCase {
         return d.role() == null || d.role().isBlank() ? "patient" : d.role().trim().toLowerCase(Locale.ROOT);
     }
 
-    private static Mono<Void> verifier(DemandeInscription d, String email) {
+    private static Mono<Void> verifierNormalise(DemandeInscription d, String email) {
         String role = role(d);
         if (!role.equals("patient") && !role.equals("pharmacie")) {
             return Mono.error(new IllegalArgumentException("Rôle invalide (valeurs acceptées : patient, pharmacie)"));

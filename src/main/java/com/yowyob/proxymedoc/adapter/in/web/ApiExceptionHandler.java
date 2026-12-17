@@ -6,6 +6,7 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -73,6 +74,16 @@ public class ApiExceptionHandler {
     public Mono<ResponseEntity<Map<String, Object>>> integrite(DataIntegrityViolationException e) {
         LOGGER.warn("Contrainte d'intégrité violée : {}", e.getMostSpecificCause().getMessage());
         return reponse(HttpStatus.CONFLICT, "Cette ressource existe déjà ou est encore utilisée.", null);
+    }
+
+    /**
+     * Deux requêtes ont modifié le même agrégat entre-temps (verrou optimiste) : on demande à
+     * l'appelant de relire puis réessayer, au lieu de perdre silencieusement une mise à jour.
+     */
+    @ExceptionHandler(OptimisticLockingFailureException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> verrou(OptimisticLockingFailureException e) {
+        LOGGER.warn("Conflit de verrou optimiste : {}", e.getMessage());
+        return reponse(HttpStatus.CONFLICT, "La ressource a été modifiée entre-temps, relisez puis réessayez.", null);
     }
 
     @ExceptionHandler(IdentifiantsInvalidesException.class)

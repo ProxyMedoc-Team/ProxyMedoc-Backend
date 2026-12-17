@@ -12,6 +12,7 @@ import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
  *   EN_ATTENTE ──(pharmacie)──► VALIDE
  *       │  └────(pharmacie)──► REFUSEE (motif requis)
  *       └─(patient, aussi depuis VALIDE)──► ANNULEE
+ *   VALIDE ──(pharmacie, au retrait au comptoir)──► RETIREE
  *   EN_ATTENTE / VALIDE dont la date d'expiration est passée ──(tâche planifiée)──► EXPIREE
  * </pre>
  */
@@ -83,7 +84,7 @@ public class Reservation {
         return user != null && (user.estAdmin() || estDuPatient(user) || estDeLaPharmacieDe(user));
     }
 
-    /** Pharmacie : confirmer (VALIDE) ou refuser (motif requis). Patient : annuler. */
+    /** Pharmacie : confirmer (VALIDE), refuser (motif requis) ou enregistrer le retrait (RETIREE). Patient : annuler. */
     public void changerStatut(Utilisateur acteur, StatutReservation nouveau, String motif) {
         switch (nouveau) {
             case ANNULEE -> {
@@ -103,6 +104,15 @@ public class Reservation {
                 }
                 if (nouveau == StatutReservation.REFUSEE && (motif == null || motif.isBlank())) {
                     throw new IllegalArgumentException("Le motif du refus est requis");
+                }
+            }
+            case RETIREE -> {
+                if (!estDeLaPharmacieDe(acteur)) {
+                    throw new AccesRefuseException("Seule la pharmacie concernée peut enregistrer le retrait");
+                }
+                if (statut != StatutReservation.VALIDE) {
+                    throw new TransitionInterditeException("Seule une réservation VALIDE peut être retirée (statut actuel : "
+                            + statut + ")");
                 }
             }
             default -> throw new TransitionInterditeException("Statut " + nouveau + " non modifiable manuellement");
