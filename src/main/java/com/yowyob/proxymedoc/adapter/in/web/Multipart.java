@@ -10,6 +10,7 @@ import org.springframework.http.codec.multipart.Part;
 import org.springframework.util.MultiValueMap;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
 import reactor.core.publisher.Flux;
+import com.yowyob.proxymedoc.domain.exception.FichierTropVolumineuxException;
 import reactor.core.publisher.Mono;
 
 /** Lecture des formulaires multipart (champs texte et fichiers, 10 Mo maximum par fichier). */
@@ -63,13 +64,6 @@ final class Multipart {
                     return new FichierEnvoye(part.filename(), octets);
                 })
                 .defaultIfEmpty(AUCUN)
-                .onErrorMap(DataBufferLimitException.class, e -> new FichierTropVolumineuxException());
-    }
-
-    /** Traduit en HTTP 413. */
-    static class FichierTropVolumineuxException extends RuntimeException {
-        FichierTropVolumineuxException() {
-            super("Fichier trop volumineux (10 Mo maximum par fichier)");
-        }
+                .onErrorMap(DataBufferLimitException.class, e -> new FichierTropVolumineuxException("Fichier trop volumineux (10 Mo maximum par fichier)"));
     }
 }

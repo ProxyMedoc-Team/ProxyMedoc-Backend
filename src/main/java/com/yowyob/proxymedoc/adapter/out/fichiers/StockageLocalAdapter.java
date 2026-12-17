@@ -12,6 +12,8 @@ import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
+import com.yowyob.proxymedoc.domain.exception.FichierTropVolumineuxException;
+import com.yowyob.proxymedoc.domain.exception.TypeFichierRefuseException;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
 import reactor.core.publisher.Mono;
@@ -45,23 +47,30 @@ public class StockageLocalAdapter implements StockageFichiersPort {
         if (fichier == null || fichier.estVide()) {
             return Mono.error(new IllegalArgumentException("Fichier vide"));
         }
+        if (fichier.contenu().length > type.tailleMaxOctets()) {
+            return Mono.error(new FichierTropVolumineuxException(
+                    "Fichier trop volumineux (" + type.tailleMaxMo() + " Mo maximum)"));
+        }
         String extension = extension(fichier.nomOriginal());
         if (!type.extensions().contains(extension)) {
-            return Mono.error(new IllegalArgumentException("Type de fichier non autorisé : ." + extension
+            return Mono.error(new TypeFichierRefuseException("Type de fichier non autorisé : ." + extension
                     + " (autorisés : " + String.join(", ", type.extensions().stream().sorted().toList()) + ")"));
         }
         if (!signatureAttendue(fichier.contenu(), extension)) {
-            return Mono.error(new IllegalArgumentException(
+            return Mono.error(new TypeFichierRefuseException(
                     "Le contenu du fichier ne correspond pas à son extension (." + extension + ")"));
         }
         return Mono.fromCallable(() -> {
+            byte[] contenu = type == TypeFichier.ORDONNANCE && !"pdf".equals(extension)
+                    ? NettoyageImage.sansMetadonnees(fichier.contenu(), extension)
+                    : fichier.contenu();
             Path cible = racine.resolve(zone).resolve(dossier).normalize();
             if (!cible.startsWith(racine)) {
                 throw new IllegalArgumentException("Dossier de stockage invalide");
             }
             Files.createDirectories(cible);
             String nom = UUID.randomUUID() + "." + extension;
-            Files.write(cible.resolve(nom), fichier.contenu());
+            Files.write(cible.resolve(nom), contenu);
             return PREFIXE + zone + "/" + dossier + "/" + nom;
         }).subscribeOn(Schedulers.boundedElastic());
     }

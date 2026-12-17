@@ -4,5 +4,7 @@ package com.yowyob.proxymedoc.domain.model;
 public enum Role {
     PATIENT,
     PHARMACIE,
+    /** Prescripteur : n'émet une ordonnance que si son habilitation est valide (HabilitationPort). */
+    MEDECIN,
     ADMIN
 }

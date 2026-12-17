@@ -15,7 +15,8 @@ public class Stock {
     private Integer quantiteBloquee;
     /** En dessous de cette quantité, la pharmacie est prévenue (« stock bas »). */
     private Integer seuilAlerte;
-    private Double prixUnitaire;
+    /** Prix en francs CFA (XAF), nombre entier. */
+    private Integer prixUnitaire;
     private LocalDate dateMaj;
 
     public static Stock nouveau(Long medicamentId, Long pharmacieId) {
@@ -24,7 +25,7 @@ public class Stock {
         s.pharmacieId = pharmacieId;
         s.quantiteDisponible = 0;
         s.quantiteBloquee = 0;
-        s.prixUnitaire = 0.0;
+        s.prixUnitaire = 0;
         s.seuilAlerte = 0;
         s.dateMaj = LocalDate.now();
         return s;
@@ -47,12 +48,22 @@ public class Stock {
         return disponible() > 0;
     }
 
+    /** Indicateur public : rupture, stock faible (disponible ≤ seuil d'alerte) ou disponible. */
+    public IndicateurStock indicateur() {
+        int disponible = disponible();
+        if (disponible == 0) {
+            return IndicateurStock.RUPTURE;
+        }
+        int seuil = seuilAlerte == null ? 0 : seuilAlerte;
+        return disponible <= seuil ? IndicateurStock.STOCK_FAIBLE : IndicateurStock.DISPONIBLE;
+    }
+
     public boolean estBloque() {
         return quantiteBloquee() > 0;
     }
 
     /** null = inchangé. Les valeurs doivent être positives et ne pas passer sous le stock bloqué. */
-    public void mettreAJour(Integer quantite, Double prix, Integer seuil) {
+    public void mettreAJour(Integer quantite, Integer prix, Integer seuil) {
         verifierPositifs(quantite, prix, seuil);
         if (quantite != null && quantite < quantiteBloquee()) {
             throw new IllegalArgumentException("La quantité disponible ne peut pas être inférieure aux "
@@ -64,7 +75,7 @@ public class Stock {
         dateMaj = LocalDate.now();
     }
 
-    public static void verifierPositifs(Integer quantite, Double prix, Integer seuil) {
+    public static void verifierPositifs(Integer quantite, Integer prix, Integer seuil) {
         if ((quantite != null && quantite < 0) || (prix != null && prix < 0) || (seuil != null && seuil < 0)) {
             throw new IllegalArgumentException("La quantité, le prix et le seuil doivent être positifs");
         }
@@ -118,11 +129,11 @@ public class Stock {
         this.seuilAlerte = seuilAlerte;
     }
 
-    public Double getPrixUnitaire() {
+    public Integer getPrixUnitaire() {
         return prixUnitaire;
     }
 
-    public void setPrixUnitaire(Double prixUnitaire) {
+    public void setPrixUnitaire(Integer prixUnitaire) {
         this.prixUnitaire = prixUnitaire;
     }
 

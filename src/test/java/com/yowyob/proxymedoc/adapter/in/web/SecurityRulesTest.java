@@ -25,11 +25,17 @@ import com.yowyob.proxymedoc.application.port.in.NotificationsUseCase;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase;
 import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase;
 import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase.PharmacieDetaillee;
+import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase;
+import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase.PrescriptionDetaillee;
 import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase;
 import com.yowyob.proxymedoc.application.port.in.RechercheOffresUseCase;
 import com.yowyob.proxymedoc.application.port.in.ReservationsUseCase;
 import com.yowyob.proxymedoc.application.port.in.StatistiquesUseCase;
+import com.yowyob.proxymedoc.domain.exception.ConflitVersionException;
+import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
+import com.yowyob.proxymedoc.domain.model.EtatPrescription;
 import com.yowyob.proxymedoc.domain.model.Fixtures;
+import com.yowyob.proxymedoc.domain.model.Prescription;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
@@ -60,6 +66,7 @@ class SecurityRulesTest {
     @MockitoBean private GeocodageUseCase geocodage;
     @MockitoBean private RechercheOffresUseCase recherche;
     @MockitoBean private ProfilsUseCase profils;
+    @MockitoBean private PrescriptionsUseCase prescriptions;
 
     private WebTestClient client;
 
@@ -80,6 +87,80 @@ class SecurityRulesTest {
     private final Utilisateur patient = Fixtures.patient(1);
     private final Utilisateur pharmacien = Fixtures.pharmacien(2, 10L);
     private final Utilisateur admin = Fixtures.admin(3);
+    private final Utilisateur medecin = Fixtures.medecin(4);
+
+    private PrescriptionDetaillee brouillon() {
+        Prescription p = Prescription.creer(medecin, patient, java.time.LocalDateTime.now());
+        return new PrescriptionDetaillee(p, List.of(), EtatPrescription.BROUILLON, "Dr Paul Medecin4", "Awa Patient1",
+                null, null);
+    }
+
+    @Test
+    void seulUnMedecinRedigeUneOrdonnance() {
+        String corps = "{\"patientId\":1}";
+        client.post().uri("/api/prescriptions").contentType(MediaType.APPLICATION_JSON).bodyValue(corps)
+                .exchange().expectStatus().isUnauthorized();
+        en(patient).post().uri("/api/prescriptions").contentType(MediaType.APPLICATION_JSON).bodyValue(corps)
+                .exchange().expectStatus().isForbidden();
+        en(pharmacien).post().uri("/api/prescriptions").contentType(MediaType.APPLICATION_JSON).bodyValue(corps)
+                .exchange().expectStatus().isForbidden();
+
+        when(prescriptions.creer(any(), eq(1L), any())).thenReturn(Mono.just(brouillon()));
+        en(medecin).post().uri("/api/prescriptions").contentType(MediaType.APPLICATION_JSON).bodyValue(corps)
+                .exchange().expectStatus().isCreated()
+                .expectBody().jsonPath("$.statut").isEqualTo("BROUILLON")
+                .jsonPath("$.medecinNom").isEqualTo("Dr Paul Medecin4");
+    }
+
+    @Test
+    void lAdministrateurNAccedePasAuxOrdonnances() {
+        en(admin).get().uri("/api/prescriptions").exchange().expectStatus().isForbidden();
+        en(admin).get().uri("/api/prescriptions/" + java.util.UUID.randomUUID()).exchange().expectStatus().isForbidden();
+    }
+
+    @Test
+    void seulLePatientTransmetSonOrdonnance() {
+        String corps = "{\"pharmacieId\":10}";
+        java.util.UUID id = java.util.UUID.randomUUID();
+        en(medecin).post().uri("/api/prescriptions/" + id + "/partages").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(corps).exchange().expectStatus().isForbidden();
+        en(pharmacien).delete().uri("/api/prescriptions/" + id + "/partages/actif").exchange().expectStatus().isForbidden();
+    }
+
+    @Test
+    void lesConflitsPortentUnCodeDistinct() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        when(prescriptions.emettre(eq(id), any(), eq(1L), any()))
+                .thenReturn(Mono.error(new ConflitVersionException("modifiée entre-temps")));
+        when(prescriptions.emettre(eq(id), any(), eq(2L), any()))
+                .thenReturn(Mono.error(new TransitionInterditeException("déjà émise")));
+
+        en(medecin).post().uri("/api/prescriptions/" + id + "/emettre").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"version\":1}").exchange().expectStatus().isEqualTo(409)
+                .expectBody().jsonPath("$.code").isEqualTo("CONFLIT_VERSION");
+        en(medecin).post().uri("/api/prescriptions/" + id + "/emettre").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"version\":2}").exchange().expectStatus().isEqualTo(409)
+                .expectBody().jsonPath("$.code").isEqualTo("TRANSITION_INTERDITE");
+    }
+
+    @Test
+    void seuleLaPharmacieVerifieUneOrdonnancePapier() {
+        en(patient).post().uri("/api/ordonnances-papier/1/verification").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"resultat\":\"CONFORME\"}").exchange().expectStatus().isForbidden()
+                .expectBody().jsonPath("$.code").isEqualTo("ACCES_REFUSE");
+        en(pharmacien).post().uri("/api/ordonnances-papier").contentType(MediaType.MULTIPART_FORM_DATA)
+                .exchange().expectStatus().isForbidden();
+    }
+
+    @Test
+    void lesMetriquesSontReserveesALAdmin() {
+        client.get().uri("/actuator/metrics").exchange().expectStatus().isUnauthorized();
+        en(patient).get().uri("/actuator/metrics").exchange().expectStatus().isForbidden();
+        en(admin).get().uri("/actuator/metrics").exchange().expectStatus().isOk();
+        // Sans base dans ce contexte, la santé vaut 503 : on vérifie seulement qu'elle reste publique.
+        client.get().uri("/actuator/health").exchange().expectStatus()
+                .value(statut -> org.assertj.core.api.Assertions.assertThat(statut).isNotIn(401, 403));
+    }
 
     @Test
     void laListeDesPharmaciesEstPublique() {

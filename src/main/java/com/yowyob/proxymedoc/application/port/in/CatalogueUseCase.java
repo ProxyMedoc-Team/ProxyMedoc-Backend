@@ -26,12 +26,12 @@ public interface CatalogueUseCase {
 
     Mono<FicheMedicament> fiche(Long id);
 
-    Mono<FicheMedicament> creer(Utilisateur pharmacien, Medicament fiche, Integer quantite, Double prixUnitaire,
+    Mono<FicheMedicament> creer(Utilisateur pharmacien, Medicament fiche, Integer quantite, Integer prixUnitaire,
                                 FichierEnvoye photo, FichierEnvoye notice);
 
     Mono<FicheMedicament> modifier(Utilisateur user, Long id, Medicament donnees);
 
-    Mono<Stock> majStock(Utilisateur pharmacien, Long medicamentId, Integer quantite, Double prixUnitaire, Integer seuilAlerte);
+    Mono<Stock> majStock(Utilisateur pharmacien, Long medicamentId, Integer quantite, Integer prixUnitaire, Integer seuilAlerte);
 
     /** Retire le médicament ; la fiche est gardée si des réservations y font référence. */
     Mono<Void> retirer(Utilisateur pharmacien, Long medicamentId);

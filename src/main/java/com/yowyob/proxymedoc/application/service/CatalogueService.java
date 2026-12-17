@@ -63,7 +63,7 @@ public class CatalogueService implements CatalogueUseCase {
 
     @Override
     @Transactional
-    public Mono<FicheMedicament> creer(Utilisateur pharmacien, Medicament fiche, Integer quantite, Double prixUnitaire,
+    public Mono<FicheMedicament> creer(Utilisateur pharmacien, Medicament fiche, Integer quantite, Integer prixUnitaire,
                                        FichierEnvoye photo, FichierEnvoye notice) {
         return pharmacieDe(pharmacien).flatMap(pharmacieId -> {
             Stock.verifierPositifs(quantite, prixUnitaire, null);
@@ -84,7 +84,7 @@ public class CatalogueService implements CatalogueUseCase {
                     .then(Mono.defer(() -> medicaments.save(fiche)))
                     .flatMap(saved -> {
                         Stock stock = Stock.nouveau(saved.getId(), pharmacieId);
-                        stock.mettreAJour(quantite != null ? quantite : 0, prixUnitaire != null ? prixUnitaire : 0.0, 0);
+                        stock.mettreAJour(quantite != null ? quantite : 0, prixUnitaire != null ? prixUnitaire : 0, 0);
                         return stocks.save(stock).thenReturn(saved);
                     })
                     .flatMap(this::avecNomPharmacie);
@@ -112,7 +112,7 @@ public class CatalogueService implements CatalogueUseCase {
 
     @Override
     @Transactional
-    public Mono<Stock> majStock(Utilisateur pharmacien, Long medicamentId, Integer quantite, Double prixUnitaire,
+    public Mono<Stock> majStock(Utilisateur pharmacien, Long medicamentId, Integer quantite, Integer prixUnitaire,
                                 Integer seuilAlerte) {
         return trouver(medicamentId)
                 .flatMap(m -> verifierProprietaire(pharmacien, m))

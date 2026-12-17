@@ -13,7 +13,7 @@ import com.yowyob.proxymedoc.domain.service.ClassementOffres.OffreClassee;
 
 class ClassementOffresTest {
 
-    private static Offre offre(long pharmacieId, double lat, double lon, String nom, String dosage, double prix) {
+    private static Offre offre(long pharmacieId, double lat, double lon, String nom, String dosage, int prix) {
         Pharmacie p = pharmacie(pharmacieId, StatutPharmacie.VALIDEE);
         p.setLatitude(lat);
         p.setLongitude(lon);

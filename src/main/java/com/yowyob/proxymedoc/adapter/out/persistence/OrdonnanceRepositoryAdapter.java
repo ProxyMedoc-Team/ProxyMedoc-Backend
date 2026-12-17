@@ -34,4 +34,9 @@ class OrdonnanceRepositoryAdapter implements OrdonnanceRepositoryPort {
     public Flux<Ordonnance> findByPharmacieId(Long pharmacieId) {
         return repository.findByPharmacieIdOrderByDateEnvoiDesc(pharmacieId).cast(Ordonnance.class);
     }
+
+    @Override
+    public Mono<Boolean> existsByEmpreinte(String empreinte) {
+        return empreinte == null ? Mono.just(false) : repository.existsByEmpreinte(empreinte);
+    }
 }

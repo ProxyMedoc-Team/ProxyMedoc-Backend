@@ -119,6 +119,12 @@ public class ProfilService implements ProfilsUseCase {
                 u.setRole(adminConfigure ? Role.ADMIN : Role.PATIENT);
                 return utilisateurs.save(u).map(saved -> new ProfilCree(saved, null));
             }
+            if (role.equals("medecin")) {
+                // Le rôle seul ne permet pas de prescrire : l'émission vérifie l'habilitation
+                // (HabilitationPort), validée par l'administrateur.
+                u.setRole(Role.MEDECIN);
+                return utilisateurs.save(u).map(saved -> new ProfilCree(saved, null));
+            }
             u.setRole(Role.PHARMACIE);
             return creerPharmacie(d, u)
                     .flatMap(pharmacie -> {
@@ -148,8 +154,8 @@ public class ProfilService implements ProfilsUseCase {
 
     private static Mono<Void> verifierNormalise(DemandeInscription d, String email) {
         String role = role(d);
-        if (!role.equals("patient") && !role.equals("pharmacie")) {
-            return Mono.error(new IllegalArgumentException("Rôle invalide (valeurs acceptées : patient, pharmacie)"));
+        if (!role.equals("patient") && !role.equals("pharmacie") && !role.equals("medecin")) {
+            return Mono.error(new IllegalArgumentException("Rôle invalide (valeurs acceptées : patient, pharmacie, medecin)"));
         }
         if ((texte(d.nom()) + " " + texte(d.prenom())).isBlank()) {
             return Mono.error(new IllegalArgumentException("Le nom est requis"));

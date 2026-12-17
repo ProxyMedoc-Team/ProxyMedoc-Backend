@@ -31,7 +31,7 @@ public final class ClassementOffres {
 
     /** Offre retenue, avec sa distance, son score et le critère de dosage. */
     public record OffreClassee(Offre offre, double distance, String distanceSource, boolean dosageMatch,
-                               double prix, double score) {
+                               int prix, double score) {
     }
 
     /** Offres dont la dénomination correspond à la requête (et géolocalisées si on a une position). */
@@ -65,17 +65,17 @@ public final class ClassementOffres {
                     source = "haversine";
                 }
             }
-            double prix = o.stock().getPrixUnitaire() != null ? o.stock().getPrixUnitaire() : 0.0;
+            int prix = o.stock().getPrixUnitaire() != null ? o.stock().getPrixUnitaire() : 0;
             provisoires.add(new OffreClassee(o, distance, source, dosageCorrespond(o.medicament(), nombres), prix, 0));
         }
         double minD = provisoires.stream().mapToDouble(OffreClassee::distance).min().orElse(0);
         double maxD = provisoires.stream().mapToDouble(OffreClassee::distance).max().orElse(0);
-        double minP = provisoires.stream().mapToDouble(OffreClassee::prix).min().orElse(0);
-        double maxP = provisoires.stream().mapToDouble(OffreClassee::prix).max().orElse(0);
+        double minP = provisoires.stream().mapToInt(OffreClassee::prix).min().orElse(0);
+        double maxP = provisoires.stream().mapToInt(OffreClassee::prix).max().orElse(0);
         return provisoires.stream()
                 .map(e -> {
                     double d = maxD > minD ? (e.distance() - minD) / (maxD - minD) : 0.0;
-                    double p = maxP > minP ? (e.prix() - minP) / (maxP - minP) : 0.0;
+                    double p = maxP > minP ? (double) (e.prix() - minP) / (maxP - minP) : 0.0;
                     return new OffreClassee(e.offre(), e.distance(), e.distanceSource(), e.dosageMatch(), e.prix(),
                             POIDS_DISTANCE * d + POIDS_PRIX * p);
                 })

@@ -35,4 +35,17 @@ class StockTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("déjà réservée");
     }
+
+    @Test
+    void lePublicNeVoitQuUnIndicateur() {
+        Stock stock = Fixtures.stock(1, 5L, 10L, 10, 1500);
+        stock.setSeuilAlerte(3);
+        assertThat(stock.indicateur()).isEqualTo(IndicateurStock.DISPONIBLE);
+
+        stock.setQuantiteBloquee(7);
+        assertThat(stock.indicateur()).as("disponible = seuil").isEqualTo(IndicateurStock.STOCK_FAIBLE);
+
+        stock.setQuantiteBloquee(10);
+        assertThat(stock.indicateur()).isEqualTo(IndicateurStock.RUPTURE);
+    }
 }

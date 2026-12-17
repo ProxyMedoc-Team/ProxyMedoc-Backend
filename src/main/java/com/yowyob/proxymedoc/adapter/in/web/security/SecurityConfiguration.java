@@ -31,6 +31,7 @@ public class SecurityConfiguration {
     private static final String PATIENT = "PATIENT";
     private static final String PHARMACIE = "PHARMACIE";
     private static final String ADMIN = "ADMIN";
+    private static final String MEDECIN = "MEDECIN";
 
     @Bean
     SecurityWebFilterChain securite(ServerHttpSecurity http, ReactiveJwtDecoder decodeur, ConvertisseurJetons convertisseur) {
@@ -47,6 +48,8 @@ public class SecurityConfiguration {
                 .authorizeExchange(a -> a
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/info").permitAll()
+                        // Supervision (TEC-04) : temps de réponse, taux d'erreurs… pour l'admin seulement.
+                        .pathMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole(ADMIN)
                         .pathMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         // --- Authentification (relayée vers le Kernel) ---
                         .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
@@ -70,7 +73,20 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.POST, "/api/medicaments", "/api/medicaments/with-files").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.PUT, "/api/medicaments/*").hasAnyRole(PHARMACIE, ADMIN)
                         // --- Parcours patient ---
-                        .pathMatchers(HttpMethod.POST, "/api/reservations", "/api/ordonnances").hasRole(PATIENT)
+                        .pathMatchers(HttpMethod.POST, "/api/reservations", "/api/ordonnances", "/api/ordonnances-papier")
+                        .hasRole(PATIENT)
+                        .pathMatchers(HttpMethod.POST, "/api/ordonnances-papier/*/verification").hasRole(PHARMACIE)
+                        // --- Ordonnances numériques (bloc 3) : rôle requis, puis contrôle par objet
+                        // dans le cas d'usage (auteur, patient, officine destinataire ; sinon 404).
+                        .pathMatchers(HttpMethod.POST, "/api/prescriptions", "/api/prescriptions/*/emettre",
+                                "/api/prescriptions/*/annuler").hasRole(MEDECIN)
+                        .pathMatchers(HttpMethod.PUT, "/api/prescriptions/*/lignes").hasRole(MEDECIN)
+                        .pathMatchers(HttpMethod.DELETE, "/api/prescriptions/*").hasRole(MEDECIN)
+                        .pathMatchers(HttpMethod.POST, "/api/prescriptions/*/partages",
+                                "/api/prescriptions/*/partages/transferer").hasRole(PATIENT)
+                        .pathMatchers(HttpMethod.DELETE, "/api/prescriptions/*/partages/actif").hasRole(PATIENT)
+                        .pathMatchers(HttpMethod.GET, "/api/prescriptions", "/api/prescriptions/*")
+                        .hasAnyRole(PATIENT, MEDECIN, PHARMACIE)
                         // --- Administration ---
                         .pathMatchers("/api/admin/**").hasRole(ADMIN)
                         // Tout le reste : connecté (contrôle du propriétaire dans les cas d'usage)
@@ -97,7 +113,9 @@ public class SecurityConfiguration {
         var reponse = exchange.getResponse();
         reponse.setStatusCode(statut);
         reponse.getHeaders().setContentType(MediaType.APPLICATION_JSON);
-        byte[] corps = ("{\"success\":false,\"status\":" + statut.value() + ",\"message\":\"" + message + "\"}")
+        String code = statut == HttpStatus.UNAUTHORIZED ? "NON_AUTHENTIFIE" : "ACCES_REFUSE";
+        byte[] corps = ("{\"success\":false,\"status\":" + statut.value() + ",\"code\":\"" + code
+                + "\",\"message\":\"" + message + "\"}")
                 .getBytes(StandardCharsets.UTF_8);
         DataBuffer buffer = reponse.bufferFactory().wrap(corps);
         return reponse.writeWith(Mono.just(buffer));

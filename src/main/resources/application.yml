@@ -32,7 +32,8 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # metrics : réservé au rôle ADMIN (SecurityConfiguration), jamais public.
+        include: health,info,metrics
 
 springdoc:
   # Documentation interactive : pratique en développement, désactivée en production
@@ -56,6 +57,10 @@ app:
   # Comptes qui reçoivent automatiquement le rôle ADMIN à leur première connexion (séparés par des virgules).
   admin:
     emails: ${ADMIN_EMAILS:}
+  # PROVISOIRE (en attendant les habilitations IDN-04/05) : médecins autorisés à émettre une
+  # ordonnance. Le compte doit aussi avoir le rôle MEDECIN.
+  medecins:
+    habilites: ${MEDECINS_HABILITES:}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
   security:
@@ -71,6 +76,8 @@ app:
     secret: ${DEV_AUTH_SECRET:}
   reservations:
     expiration-cron: "0 0 1 * * *"
+  prescriptions:
+    expiration-cron: "0 15 1 * * *"
 
 # OpenRouteService (HeiGIT) : itinéraires, distances routières, géocodage. Sans clé : repli à vol d'oiseau.
 openrouteservice:

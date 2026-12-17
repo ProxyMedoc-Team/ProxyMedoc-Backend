@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -45,7 +46,7 @@ public class MedicamentController {
             @NotBlank(message = "La dénomination du médicament est requise") String denomination,
             String categorie,
             String description,
-            @NotNull(message = "Le prix est requis") @Min(value = 0, message = "Le prix doit être >= 0") Double prixUnitaire,
+            @NotNull(message = "Le prix est requis") @Min(value = 0, message = "Le prix doit être >= 0") BigDecimal prixUnitaire,
             String formeGalenique,
             String dosage,
             Boolean exigeOrdonnance,
@@ -67,7 +68,7 @@ public class MedicamentController {
     }
 
     /** seuilAlerte : en dessous de cette quantité, la pharmacie est prévenue (« stock bas »). */
-    public record StockRequest(Integer quantiteDisponible, Double prixUnitaire, Integer seuilAlerte) {
+    public record StockRequest(Integer quantiteDisponible, BigDecimal prixUnitaire, Integer seuilAlerte) {
     }
 
     /** Tous les médicaments, ou le catalogue d'une pharmacie avec ?pharmacieId=. */
@@ -85,7 +86,7 @@ public class MedicamentController {
     @PostMapping
     public Mono<Map<String, Object>> creer(@Valid @RequestBody MedicamentRequest requete) {
         return courant.requis()
-                .flatMap(u -> catalogue.creer(u, requete.versDomaine(), null, requete.prixUnitaire(), null, null))
+                .flatMap(u -> catalogue.creer(u, requete.versDomaine(), null, xaf(requete.prixUnitaire()), null, null))
                 .map(Payloads::medicamentDto);
     }
 
@@ -105,8 +106,8 @@ public class MedicamentController {
             m.setFormeGalenique(Multipart.texte(parts, "formeGalenique"));
             m.setDosage(Multipart.texte(parts, "dosage"));
             m.setExigeOrdonnance(Boolean.parseBoolean(Multipart.texte(parts, "exigeOrdonnance")));
-            Double prix = nombre(Multipart.texte(parts, "prixUnitaire"), "Prix");
-            Double stock = nombre(Multipart.texte(parts, "stock"), "Stock");
+            Integer prix = xaf(nombre(Multipart.texte(parts, "prixUnitaire"), "Prix"));
+            BigDecimal stock = nombre(Multipart.texte(parts, "stock"), "Stock");
             return Mono.zip(Multipart.fichier(parts, "photo"), Multipart.fichier(parts, "notice"))
                     .flatMap(f -> courant.requis().flatMap(u -> catalogue.creer(u, m,
                             stock == null ? null : stock.intValue(), prix, f.getT1(), f.getT2())));
@@ -118,7 +119,7 @@ public class MedicamentController {
     public Mono<Map<String, Object>> majStock(@PathVariable Long id, @RequestBody(required = false) StockRequest requete) {
         StockRequest r = requete != null ? requete : new StockRequest(null, null, null);
         return courant.requis()
-                .flatMap(u -> catalogue.majStock(u, id, r.quantiteDisponible(), r.prixUnitaire(), r.seuilAlerte()))
+                .flatMap(u -> catalogue.majStock(u, id, r.quantiteDisponible(), xaf(r.prixUnitaire()), r.seuilAlerte()))
                 .map(s -> Map.<String, Object>of("success", true, "stock", s.quantite()));
     }
 
@@ -138,12 +139,27 @@ public class MedicamentController {
         return catalogue.suggestions(q);
     }
 
-    private static Double nombre(String valeur, String champ) {
+    /**
+     * Les montants sont en francs CFA entiers : un prix décimal est refusé (400) au lieu d'être
+     * arrondi en silence.
+     */
+    static Integer xaf(BigDecimal prix) {
+        if (prix == null) {
+            return null;
+        }
+        try {
+            return prix.stripTrailingZeros().intValueExact();
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException("Le prix doit être un nombre entier de francs CFA (XAF)");
+        }
+    }
+
+    private static BigDecimal nombre(String valeur, String champ) {
         if (valeur == null || valeur.isBlank()) {
             return null;
         }
         try {
-            return Double.parseDouble(valeur.trim().replace(',', '.'));
+            return new BigDecimal(valeur.trim().replace(',', '.'));
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException(champ + " invalide : " + valeur);
         }

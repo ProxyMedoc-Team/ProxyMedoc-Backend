@@ -1,0 +1,71 @@
+package com.yowyob.proxymedoc.application.service;
+
+import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase.OrdonnanceDetaillee;
+import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
+import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
+import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
+import com.yowyob.proxymedoc.domain.model.Ordonnance;
+import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
+import com.yowyob.proxymedoc.domain.model.TypeFichier;
+import com.yowyob.proxymedoc.domain.service.Empreinte;
+import reactor.core.publisher.Mono;
+
+class OrdonnanceServiceTest {
+
+    private static final byte[] PDF = {'%', 'P', 'D', 'F', '-', '1', '.', '4'};
+
+    private OrdonnanceRepositoryPort ordonnances;
+    private StockageFichiersPort fichiers;
+    private OrdonnanceService service;
+
+    @BeforeEach
+    void setUp() {
+        ordonnances = mock(OrdonnanceRepositoryPort.class);
+        PharmacieRepositoryPort pharmacies = mock(PharmacieRepositoryPort.class);
+        fichiers = mock(StockageFichiersPort.class);
+        Notificateur notificateur = mock(Notificateur.class);
+        service = new OrdonnanceService(ordonnances, pharmacies, mock(UtilisateurRepositoryPort.class), fichiers, notificateur);
+
+        when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.VALIDEE)));
+        when(fichiers.stocker(any(), any(), any(), any())).thenReturn(Mono.just("/uploads/ordonnances/fichiers/x.pdf"));
+        when(ordonnances.save(any())).thenAnswer(inv -> {
+            Ordonnance o = inv.getArgument(0);
+            o.setId(8L);
+            return Mono.just(o);
+        });
+        when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
+    }
+
+    @Test
+    void leDepotCalculeLEmpreinteEtUtiliseLesReglesDesOrdonnances() {
+        when(ordonnances.existsByEmpreinte(any())).thenReturn(Mono.just(false));
+
+        OrdonnanceDetaillee d = service.envoyer(patient(1), 10L, new FichierEnvoye("o.pdf", PDF)).block();
+
+        assertThat(d.ordonnance().getEmpreinte()).isEqualTo(Empreinte.sha256(PDF));
+        assertThat(d.ordonnance().estDoublonSuspect()).isFalse();
+        verify(fichiers).stocker(any(), eq("ordonnances"), eq("fichiers"), eq(TypeFichier.ORDONNANCE));
+    }
+
+    @Test
+    void unFichierDejaDeposeEstSignaleCommeDoublon() {
+        when(ordonnances.existsByEmpreinte(Empreinte.sha256(PDF))).thenReturn(Mono.just(true));
+
+        OrdonnanceDetaillee d = service.envoyer(patient(1), 10L, new FichierEnvoye("o.pdf", PDF)).block();
+
+        assertThat(d.ordonnance().estDoublonSuspect()).isTrue();
+    }
+}

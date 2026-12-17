@@ -25,7 +25,7 @@ les fichiers envoyés (`/uploads/...`).
 Authorization: Bearer <token>
 ```
 
-**Rôles** : `patient`, `pharmacie` (le pharmacien), `admin`. Dans les tableaux ci-dessous :
+**Rôles** : `patient`, `pharmacie` (le pharmacien), `medecin` (prescripteur), `admin`. Dans les tableaux ci-dessous :
 
 | Accès | Signification |
 |---|---|
@@ -41,7 +41,10 @@ dans le jeton.
 *multipart* (`multipart/form-data`, pour l'envoi de fichiers).
 
 **Fichiers acceptés** : PDF, JPG, PNG, WEBP. 10 Mo maximum par fichier. Le contenu réel est vérifié
-(un fichier renommé en `.pdf` est refusé).
+(un fichier renommé en `.pdf` est refusé, 415). **Ordonnances papier** : PDF, JPG ou PNG seulement,
+**5 Mo** maximum ; les métadonnées des photos (EXIF, position GPS…) sont retirées au stockage.
+
+**Montants** : en francs CFA (XAF), **nombres entiers**. Un prix décimal (`1500.5`) est refusé (400).
 
 **Fichiers envoyés** : les URL renvoyées (`photo1Url`, `imageUrl`, `noticeUrl`...) sont relatives,
 par exemple `/uploads/pharmacies/images/abc.jpg`. Les préfixer par l'URL de base.
@@ -54,6 +57,7 @@ Toutes les erreurs ont la même forme :
 {
   "success": false,
   "status": 400,
+  "code": "REQUETE_INVALIDE",
   "message": "La quantité doit être au moins 1",
   "errors": { "quantite": "La quantité doit être au moins 1" },
   "timestamp": "2026-12-11T21:14:02.851Z"
@@ -61,7 +65,22 @@ Toutes les erreurs ont la même forme :
 ```
 
 `errors` n'apparaît que pour les erreurs de validation des champs (un message par champ).
-`message` est en français et peut être affiché tel quel à l'utilisateur.
+`message` est en français et peut être affiché tel quel à l'utilisateur. `code` est stable et sert
+au programme (ne pas tester le texte de `message`) :
+
+| `code` | Statut | Que faire |
+|---|---|---|
+| `REQUETE_INVALIDE` | 400 | Corriger la saisie |
+| `NON_AUTHENTIFIE` | 401 | Se (re)connecter |
+| `IDENTIFIANTS_INVALIDES` | 401 | Mauvais email ou mot de passe |
+| `ACCES_REFUSE` | 403 | Rôle insuffisant |
+| `INTROUVABLE` | 404 | N'existe pas ou n'est pas visible par l'appelant |
+| `CONFLIT_VERSION` | 409 | L'objet a changé entre-temps : **relire puis réessayer** |
+| `TRANSITION_INTERDITE` | 409 | Action impossible dans l'état actuel : **ne pas réessayer** |
+| `CONFLIT_DONNEES` | 409 | Doublon ou ressource encore utilisée |
+| `FICHIER_TROP_GROS` | 413 | Réduire le fichier |
+| `TYPE_FICHIER_REFUSE` | 415 | Changer de format |
+| `SERVICE_INDISPONIBLE` | 503 | Réessayer plus tard |
 
 | Code | Cas |
 |---|---|
@@ -69,8 +88,9 @@ Toutes les erreurs ont la même forme :
 | 401 | Pas de jeton, jeton expiré ou invalide, mauvais identifiants |
 | 403 | Rôle insuffisant, ou ressource d'un autre utilisateur |
 | 404 | Introuvable (ou invisible pour l'appelant) |
-| 409 | Changement de statut interdit (ex. annuler une réservation déjà refusée) |
+| 409 | Changement de statut interdit, ou objet modifié entre-temps (voir `code`) |
 | 413 | Fichier trop volumineux |
+| 415 | Type de fichier refusé, ou contenu qui ne correspond pas à l'extension |
 | 503 | Service externe indisponible (service d'identité) |
 
 ---
@@ -131,7 +151,7 @@ Deux formats acceptés.
 
 | Champ | Obligatoire | Description |
 |---|---|---|
-| `role` | non | `patient` (défaut) ou `pharmacie` |
+| `role` | non | `patient` (défaut), `pharmacie` ou `medecin` |
 | `nom` (ou `name`) | oui | Nom |
 | `prenom` | non | Prénom |
 | `email` | oui | Adresse e-mail (unique) |
@@ -256,8 +276,9 @@ Ici `statut` vaut `active`, `attente`, `suspendue` ou `rejetee`.
   "id": 3,
   "nom": "Paracétamol",
   "denomination": "Paracétamol",
-  "prix": 250.0,
-  "stock": 100,
+  "prix": 250,
+  "indicateur": "DISPONIBLE",
+  "dateMaj": "2026-12-17",
   "dispo": true,
   "description": "Analgesique courant.",
   "image": null, "imageUrl": null, "noticeUrl": null,
@@ -267,6 +288,12 @@ Ici `statut` vaut `active`, `attente`, `suspendue` ou `rejetee`.
   "exigeOrdonnance": false
 }
 ```
+
+**Stock indicatif (STK-04)** : le public ne voit jamais la quantité exacte, seulement `indicateur`
+(`DISPONIBLE`, `STOCK_FAIBLE` quand le disponible est au plus égal au seuil d'alerte, `RUPTURE`) et
+`dateMaj`. Seule l'officine elle-même (`/api/pharmacies/me`) reçoit en plus `stock` (physique),
+`quantiteBloquee`, `disponible` et `seuilAlerte`. ⚠️ Le champ `stock` a disparu des réponses publiques
+(`/with-stocks`, `/{id}/details`, recherche) : le frontend doit utiliser `indicateur`.
 
 ### GET `/api/pharmacies/search?q=paracetamol 500&lat=3.87&lon=11.52`
 
@@ -296,7 +323,7 @@ Réponse : liste d'offres, la meilleure en premier (dosage exact, puis 50 % dist
     "distance": 4.9,
     "distanceSource": "haversine",
     "dosageMatch": true,
-    "prix": 250.0,
+    "prix": 250,
     "score": 0.35,
     "med": { "...": "Médicament vendu" }
   }
@@ -415,7 +442,7 @@ Le prix et le stock sont dans le catalogue de la pharmacie (`/api/pharmacies/{id
 }
 ```
 
-`denomination` et `prixUnitaire` (≥ 0) sont obligatoires. La création ajoute le médicament au
+`denomination` et `prixUnitaire` (entier XAF ≥ 0) sont obligatoires. La création ajoute le médicament au
 catalogue de la pharmacie du pharmacien connecté, à ce prix, avec un stock de 0.
 
 ### POST `/api/medicaments/with-files` (*multipart*)
@@ -513,15 +540,20 @@ Transition interdite : 409. Mauvais acteur : 403. L'autre partie est notifiée.
 
 ---
 
-## 5. Ordonnances `/api/ordonnances`
+## 5. Ordonnances papier `/api/ordonnances-papier` (anciennement `/api/ordonnances`)
+
+Les nouvelles routes (`/api/ordonnances-papier`, bloc 3 : PAP-01 et PAP-02) et les anciennes
+(`/api/ordonnances`) répondent toutes les deux, avec les mêmes formats, tant que le frontend n'est pas
+passé aux nouvelles.
 
 | Méthode | Route | Accès | Rôle |
 |---|---|---|---|
-| POST | `/api/ordonnances` | Patient | Envoyer une ordonnance à une pharmacie (*multipart*) |
-| GET | `/api/ordonnances` | Connecté | Patient : les siennes ; pharmacien : celles reçues |
-| GET | `/api/ordonnances/{id}` | Connecté | Une ordonnance |
-| GET | `/api/ordonnances/{id}/fichier` | Connecté | Télécharger le fichier |
-| PATCH | `/api/ordonnances/{id}/statut` | Connecté | Traiter ou annuler |
+| POST | `/api/ordonnances-papier` | Patient | Envoyer une ordonnance à une pharmacie (*multipart*) |
+| GET | `/api/ordonnances-papier` | Connecté | Patient : les siennes ; pharmacien : celles reçues |
+| GET | `/api/ordonnances-papier/{id}` | Connecté | Une ordonnance |
+| GET | `/api/ordonnances-papier/{id}/fichier` | Connecté | Télécharger le fichier |
+| POST | `/api/ordonnances-papier/{id}/verification` | Pharmacie destinataire | Conforme / non conforme / non vérifiable |
+| PATCH | `/api/ordonnances-papier/{id}/statut` | Connecté | Traiter ou annuler |
 
 Seuls le patient et la pharmacie destinataire y ont accès. L'admin n'y a pas accès (données
 médicales). Les fichiers d'ordonnance ne sont jamais servis par `/uploads`.
@@ -531,7 +563,10 @@ médicales). Les fichiers d'ordonnance ne sont jamais servis par `/uploads`.
 | Champ | Description |
 |---|---|
 | `pharmacieId` | Pharmacie destinataire (validée) |
-| `fichier` | PDF, JPG, PNG ou WEBP, 10 Mo max |
+| `fichier` | PDF, JPG ou PNG, 5 Mo max (413 si trop gros, 415 si autre format) |
+
+L'empreinte SHA-256 du fichier est enregistrée : si le même fichier a déjà été déposé, la réponse
+indique `"doublonSuspect": true` (le dépôt n'est pas bloqué ; c'est une alerte pour le pharmacien).
 
 ### Ordonnance (réponse)
 
@@ -545,9 +580,22 @@ médicales). Les fichiers d'ordonnance ne sont jamais servis par `/uploads`.
   "patientId": 1,
   "patientNom": "E2E Patient",
   "pharmacieId": 1,
-  "pharmacieNom": "Pharmacie du Palais"
+  "pharmacieNom": "Pharmacie du Palais",
+  "doublonSuspect": false,
+  "resultatVerification": null,
+  "motifVerification": null,
+  "dateVerification": null
 }
 ```
+
+### POST `/api/ordonnances-papier/{id}/verification` (pharmacie destinataire)
+
+```json
+{ "resultat": "NON_CONFORME", "motif": "Cachet illisible" }
+```
+
+`resultat` : `CONFORME`, `NON_CONFORME` (motif obligatoire) ou `NON_VERIFIABLE`. Impossible sur une
+ordonnance annulée (409). Réponse : l'ordonnance, avec `doublonSuspect` pour attirer l'attention.
 
 ### GET `/api/ordonnances/{id}/fichier`
 
@@ -776,28 +824,79 @@ Sans route :
 
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| POST | `/api/prescriptions` | Médecin | { patientId } | ORD-01 | nouvelle |
-| PUT | `/api/prescriptions/{id}/lignes` | Médecin | brouillon uniquement | ORD-01 | nouvelle |
-| DELETE | `/api/prescriptions/{id}` | Médecin | brouillon uniquement | ORD-01 | nouvelle |
-| POST | `/api/prescriptions/{id}/emettre` | Médecin |  | ORD-02 | nouvelle |
-| GET | `/api/prescriptions?statut=&page=` | Patient, Médecin, Officine | filtré selon le rôle | ORD-03 | nouvelle |
-| GET | `/api/prescriptions/{id}` | Patient, Médecin, Officine | avec reliquat par ligne | ORD-03 | nouvelle |
-| POST | `/api/prescriptions/{id}/annuler` | Médecin | { motif } | ORD-04 | nouvelle |
+| POST | `/api/prescriptions` | Médecin | { patientId \| patientEmail } | ORD-01 | **disponible** |
+| PUT | `/api/prescriptions/{id}/lignes` | Médecin | { version, lignes[] } ; brouillon uniquement | ORD-01 | **disponible** |
+| DELETE | `/api/prescriptions/{id}` | Médecin | brouillon uniquement | ORD-01 | **disponible** |
+| POST | `/api/prescriptions/{id}/emettre` | Médecin habilité | { version, dateExpiration? } | ORD-02 | **disponible** |
+| GET | `/api/prescriptions?statut=&page=&taille=` | Patient, Médecin, Officine | filtré selon le rôle | ORD-03 | **disponible** |
+| GET | `/api/prescriptions/{id}` | Patient, Médecin, Officine | avec reliquat par ligne | ORD-03 | **disponible** |
+| POST | `/api/prescriptions/{id}/annuler` | Médecin | { version, motif } | ORD-04 | **disponible** |
 | POST | `/api/prescriptions/{id}/remplacer` | Médecin | renvoie le nouveau brouillon | ORD-05 | nouvelle |
-| POST | `/api/prescriptions/{id}/partages` | Patient | { pharmacieId } | PAR-01 | nouvelle |
-| DELETE | `/api/prescriptions/{id}/partages/actif` | Patient | révoquer | PAR-02 | nouvelle |
-| POST | `/api/prescriptions/{id}/partages/transferer` | Patient | { pharmacieId } | PAR-02 | nouvelle |
-| POST | `/api/ordonnances-papier` | Patient | multipart { fichier, pharmacieId } ; remplace POST /api/ordonnances | PAP-01 | nouvelle |
-| GET | `/api/ordonnances-papier?page=` | Patient, Officine |  | PAP-01 | nouvelle |
-| GET | `/api/ordonnances-papier/{id}` | Patient, Officine |  | PAP-01 | nouvelle |
-| GET | `/api/ordonnances-papier/{id}/fichier` | Patient, Officine | lien à durée limitée (TEC-03) | PAP-01 | nouvelle |
-| POST | `/api/ordonnances-papier/{id}/verification` | Titulaire | { resultat, motif } | PAP-02 | nouvelle |
+| POST | `/api/prescriptions/{id}/partages` | Patient | { pharmacieId } | PAR-01 | **disponible** |
+| DELETE | `/api/prescriptions/{id}/partages/actif` | Patient | révoquer | PAR-02 | **disponible** |
+| POST | `/api/prescriptions/{id}/partages/transferer` | Patient | { pharmacieId } | PAR-02 | **disponible** |
+| POST | `/api/ordonnances-papier` | Patient | multipart { fichier, pharmacieId } ; remplace POST /api/ordonnances | PAP-01 | **disponible** |
+| GET | `/api/ordonnances-papier?page=` | Patient, Officine | pagination à venir (liste complète pour l'instant) | PAP-01 | **disponible** |
+| GET | `/api/ordonnances-papier/{id}` | Patient, Officine |  | PAP-01 | **disponible** |
+| GET | `/api/ordonnances-papier/{id}/fichier` | Patient, Officine | téléchargement direct contrôlé ; lien à durée limitée avec TEC-03 | PAP-01 | **disponible** |
+| POST | `/api/ordonnances-papier/{id}/verification` | Officine destinataire | { resultat, motif } | PAP-02 | **disponible** |
 | POST | `/api/ordonnances-papier/{id}/transcription` | Titulaire | { lignes[] } | PAP-03 | nouvelle |
 
-Sans route : 
-- ORD-06 : Pas de route : tâche planifiée.
-- ORD-07 : Pas de route propre : prescrit, délivré, engagé et reliquat sont renvoyés par GET /api/prescriptions/{id}.
-- PAR-03 : Pas de route : automatique (tâche planifiée et délivrance).
+Sans route :
+- ORD-06 : tâche planifiée (au démarrage puis chaque nuit à 1 h 15) ; l'ordonnance passe à `EXPIREE`.
+- ORD-07 : prescrit, engagé, délivré et reliquat sont renvoyés par `GET /api/prescriptions/{id}`. Le
+  bloc 4 les met à jour par l'interface interne `PrescriptionsEngagementUseCase`
+  (`engager`, `desengager`, `delivrer`), dans sa propre transaction.
+- PAR-03 : automatique (expiration, annulation, délivrance totale) : le partage passe à `TERMINE`.
+
+**Règles du bloc 3 (déjà en place)**
+
+- **Qui voit quoi** : le médecin voit les ordonnances qu'il a rédigées ; le patient, les siennes une
+  fois émises (jamais les brouillons) ; l'officine, seulement celle qui lui est transmise, tant
+  qu'elle est active. L'administrateur n'y a jamais accès (403). Tout autre cas répond 404.
+- **Habilitation (provisoire)** : en attendant les habilitations du bloc 1 (IDN-04/05), un médecin
+  peut émettre si son compte a le rôle `medecin` (inscription avec `"role": "medecin"`) **et** si son
+  email figure dans la variable `MEDECINS_HABILITES`. Sinon : 403.
+- **Lignes** : `referentielId` désigne un médicament du référentiel. Provisoirement, c'est l'`id` d'un
+  médicament de `/api/medicaments`, en attendant le référentiel commun du bloc 2 (REF-01). 20 lignes
+  au plus ; quantité de 1 à 999 ; `posologie` et `unite` obligatoires.
+- **Émission** : code `ORD-AAAA-NNNNNN` (affichage seulement, ne donne aucun droit), expiration par
+  défaut à 90 jours (1 an au plus), empreinte SHA-256, mention « Signature technique, sans valeur
+  légale ». Une ordonnance émise ne se modifie plus (409 `TRANSITION_INTERDITE`).
+- **Version** : chaque réponse contient `version`. La renvoyer dans les commandes ; si l'ordonnance a
+  changé entre-temps : 409 `CONFLIT_VERSION`, il faut la relire.
+- **Partage** : une seule officine à la fois. Le transfert et la révocation sont refusés (409) tant
+  qu'une réservation en cours bloque des quantités chez l'officine actuelle.
+- **Annulation et expiration** : le partage prend fin et l'événement `PrescriptionCloturee` est publié
+  pour que le bloc 4 libère les réservations ouvertes.
+- **Notifications** : jamais de nom de médicament, seulement le code de l'ordonnance.
+
+**Ordonnance numérique (réponse)**
+
+```json
+{
+  "id": "6f1c2e0a-8a51-4b8e-9d0e-3c1d2b7a9f10",
+  "code": "ORD-2026-000001",
+  "statut": "PARTIELLEMENT_DELIVREE",
+  "version": 4,
+  "medecinId": 2, "medecinNom": "Dr Paul Kamga",
+  "patientId": 3, "patientNom": "Awa",
+  "dateCreation": "2026-12-17T10:02:11", "dateEmission": "2026-12-17T10:05:40",
+  "dateExpiration": "2027-03-17",
+  "motifAnnulation": null,
+  "empreinte": "7f07b0c2b08b4dac…",
+  "signature": "Signature technique, sans valeur légale",
+  "lignes": [
+    { "id": 1, "ordre": 1, "referentielId": 1, "denomination": "Amoxicilline", "forme": "comprime",
+      "dosage": "250mg", "posologie": "1 cp matin et soir", "duree": "7 jours",
+      "quantitePrescrite": 3, "unite": "boîte", "quantiteEngagee": 1, "quantiteDelivree": 1, "reliquat": 1 }
+  ],
+  "partage": { "pharmacieId": 5, "pharmacieNom": "Officine Une", "depuis": "2026-12-17T10:06:00" }
+}
+```
+
+`statut` : `BROUILLON`, `EMISE`, `PARTIELLEMENT_DELIVREE`, `TOTALEMENT_DELIVREE`, `ANNULEE` ou
+`EXPIREE`. La liste renvoie `{ "contenu": [...], "page": 0, "taille": 20, "total": 1 }`.
 
 ## 13. Bloc 4 · Réservation, délivrance et reçu
 
