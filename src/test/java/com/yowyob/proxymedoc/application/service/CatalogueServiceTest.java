@@ -93,6 +93,17 @@ class CatalogueServiceTest {
     }
 
     @Test
+    void retirerRefuseUnStockEncoreReserve() {
+        Stock bloque = stock(1, 5L, 10L, 3, 100);
+        bloque.setQuantiteBloquee(2);
+        when(stocks.findByMedicamentIdAndPharmacieId(5L, 10L)).thenReturn(Mono.just(bloque));
+        StepVerifier.create(service.retirer(pharmacien(2, 10L), 5L))
+                .expectErrorMatches(e -> e.getMessage().contains("réservations actives"))
+                .verify();
+        verify(stocks, never()).delete(any());
+    }
+
+    @Test
     void lesSuggestionsIgnorentLesAccentsEtDedoublonnent() {
         when(medicaments.findAll()).thenReturn(Flux.just(
                 medicament(1, 10L, "Paracétamol", "500 mg"),

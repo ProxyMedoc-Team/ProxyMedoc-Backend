@@ -499,7 +499,13 @@ La pharmacie est notifiée.
 |---|---|---|
 | `VALIDE` | Pharmacie concernée | `EN_ATTENTE` |
 | `REFUSEE` (motif obligatoire) | Pharmacie concernée | `EN_ATTENTE` |
+| `RETIREE` | Pharmacie concernée | `VALIDE` |
 | `ANNULEE` | Patient | `EN_ATTENTE` ou `VALIDE` |
+
+**Stock :** à la création, la quantité est bloquée sur le stock de la pharmacie (elle n'est plus
+proposée aux autres patients). `REFUSEE`, `ANNULEE` et `EXPIREE` libèrent ces unités ; `RETIREE`
+(retrait au comptoir) les sort du stock physique. Le pharmacien n'a donc pas à corriger la quantité
+à la main après un retrait.
 
 `EXPIREE` est posé automatiquement (au démarrage puis chaque nuit à 1 h) quand la date
 d'expiration est dépassée ; le patient est notifié.

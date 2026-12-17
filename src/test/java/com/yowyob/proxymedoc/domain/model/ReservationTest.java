@@ -91,6 +91,22 @@ class ReservationTest {
     }
 
     @Test
+    void laPharmacieEnregistreLeRetraitDUneReservationValidee() {
+        Reservation r = nouvelle();
+        assertThatThrownBy(() -> r.changerStatut(pharmacien, StatutReservation.RETIREE, null))
+                .isInstanceOf(TransitionInterditeException.class);
+        r.changerStatut(pharmacien, StatutReservation.VALIDE, null);
+        assertThatThrownBy(() -> r.changerStatut(patient, StatutReservation.RETIREE, null))
+                .isInstanceOf(AccesRefuseException.class);
+        assertThatThrownBy(() -> r.changerStatut(pharmacien(3, 99L), StatutReservation.RETIREE, null))
+                .isInstanceOf(AccesRefuseException.class);
+        r.changerStatut(pharmacien, StatutReservation.RETIREE, null);
+        assertThat(r.getStatut()).isEqualTo(StatutReservation.RETIREE);
+        assertThatThrownBy(() -> r.changerStatut(patient, StatutReservation.ANNULEE, null))
+                .isInstanceOf(TransitionInterditeException.class);
+    }
+
+    @Test
     void lExpirationNeSeFixePasALaMain() {
         assertThatThrownBy(() -> nouvelle().changerStatut(pharmacien, StatutReservation.EXPIREE, null))
                 .isInstanceOf(TransitionInterditeException.class);

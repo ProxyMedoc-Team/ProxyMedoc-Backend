@@ -141,7 +141,8 @@ public class PharmacieService implements PharmaciesUseCase {
     }
 
     @Override
-    @Transactional
+    // Une seule sauvegarde en base : on ne garde pas de transaction ouverte pendant l'écriture
+    // des photos sur disque.
     public Mono<Pharmacie> majPhotos(Utilisateur pharmacien, List<FichierEnvoye> envoyes, List<Integer> supprimer) {
         return maPharmacie(pharmacien).flatMap(p -> {
             String[] urls = {p.getPhoto1Url(), p.getPhoto2Url(), p.getPhoto3Url()};

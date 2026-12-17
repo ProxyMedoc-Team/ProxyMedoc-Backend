@@ -1,0 +1,163 @@
+package com.yowyob.proxymedoc.adapter.out.persistence;
+
+import static com.yowyob.proxymedoc.domain.model.Fixtures.medicament;
+import static com.yowyob.proxymedoc.domain.model.Fixtures.patient;
+import static com.yowyob.proxymedoc.domain.model.Fixtures.pharmacie;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.DockerClientFactory;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.ReservationRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
+import com.yowyob.proxymedoc.domain.model.Medicament;
+import com.yowyob.proxymedoc.domain.model.Ordonnance;
+import com.yowyob.proxymedoc.domain.model.Pharmacie;
+import com.yowyob.proxymedoc.domain.model.Reservation;
+import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
+import com.yowyob.proxymedoc.domain.model.Stock;
+import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
+
+/**
+ * Persistance sur un vrai PostgreSQL (même image qu'en production) : schéma Liquibase, insertions
+ * des agrégats versionnés, blocage atomique du stock et verrous optimistes. Ignoré sans Docker.
+ */
+@EnabledIf("dockerDisponible")
+@SpringBootTest(properties = {
+        "app.security.kernel-jwks-uri=http://localhost:9/jwks.json",
+        "app.dev-auth.enabled=false",
+        "app.demo-data.enabled=false",
+})
+class PersistancePostgresTest {
+
+    static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:18-alpine");
+
+    static boolean dockerDisponible() {
+        return DockerClientFactory.instance().isDockerAvailable();
+    }
+
+    @DynamicPropertySource
+    static void base(DynamicPropertyRegistry registry) {
+        POSTGRES.start();
+        String hote = POSTGRES.getHost() + ":" + POSTGRES.getFirstMappedPort() + "/" + POSTGRES.getDatabaseName();
+        registry.add("spring.r2dbc.url", () -> "r2dbc:postgresql://" + hote);
+        registry.add("spring.r2dbc.username", POSTGRES::getUsername);
+        registry.add("spring.r2dbc.password", POSTGRES::getPassword);
+        registry.add("spring.liquibase.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.liquibase.user", POSTGRES::getUsername);
+        registry.add("spring.liquibase.password", POSTGRES::getPassword);
+    }
+
+    @Autowired private PharmacieRepositoryPort pharmacies;
+    @Autowired private UtilisateurRepositoryPort utilisateurs;
+    @Autowired private MedicamentRepositoryPort medicaments;
+    @Autowired private StockRepositoryPort stocks;
+    @Autowired private ReservationRepositoryPort reservations;
+    @Autowired private OrdonnanceRepositoryPort ordonnances;
+
+    private Pharmacie officine;
+    private Utilisateur client;
+    private Medicament amoxicilline;
+
+    @BeforeEach
+    void donnees() {
+        Pharmacie p = pharmacie(0, StatutPharmacie.VALIDEE);
+        p.setId(null);
+        officine = pharmacies.save(p).block();
+
+        Utilisateur u = patient(0);
+        u.setId(null);
+        String unique = UUID.randomUUID().toString();
+        u.setKernelSubject(unique);
+        u.setEmail(unique + "@test.cm");
+        client = utilisateurs.save(u).block();
+
+        Medicament m = medicament(0, officine.getId(), "Amoxicilline", "500 mg");
+        m.setId(null);
+        amoxicilline = medicaments.save(m).block();
+    }
+
+    private Stock stockDe(int quantite) {
+        Stock s = Stock.nouveau(amoxicilline.getId(), officine.getId());
+        s.setQuantiteDisponible(quantite);
+        return stocks.save(s).block();
+    }
+
+    private Stock relire() {
+        return stocks.findByMedicamentIdAndPharmacieId(amoxicilline.getId(), officine.getId()).block();
+    }
+
+    @Test
+    void lesAgregatsVersionnesSInserentPuisSeMettentAJour() {
+        assertThat(officine.getId()).isNotNull();
+
+        Stock stock = stockDe(4);
+        assertThat(stock.getId()).isNotNull();
+        stock.mettreAJour(6, null, null);
+        assertThat(stocks.save(stock).block().quantite()).isEqualTo(6);
+
+        Reservation r = reservations.save(Reservation.creer(client.getId(), amoxicilline, officine.getId(), 6, 2, null))
+                .block();
+        assertThat(r.getId()).isNotNull();
+
+        Ordonnance o = ordonnances.save(Ordonnance.envoyer(client.getId(), officine.getId(), "/x.pdf")).block();
+        assertThat(o.getId()).isNotNull();
+    }
+
+    @Test
+    void deuxReservationsSimultaneesNePrennentPasLaMemeDerniereBoite() {
+        stockDe(1);
+        Mono<Boolean> une = Mono.defer(() -> stocks.bloquer(amoxicilline.getId(), officine.getId(), 1))
+                .subscribeOn(Schedulers.parallel());
+        Mono<Boolean> autre = Mono.defer(() -> stocks.bloquer(amoxicilline.getId(), officine.getId(), 1))
+                .subscribeOn(Schedulers.parallel());
+
+        var resultats = Mono.zip(une, autre).block();
+
+        assertThat(resultats.getT1() ^ resultats.getT2()).as("une seule réservation obtient la boîte").isTrue();
+        assertThat(relire().disponible()).isZero();
+    }
+
+    @Test
+    void unBlocageConcurrentNEstPasEcraseParUneMiseAJourDuPharmacien() {
+        stockDe(5);
+        Stock luParLePharmacien = relire();
+
+        assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 2).block()).isTrue();
+
+        luParLePharmacien.mettreAJour(null, 900.0, null);
+        assertThatThrownBy(() -> stocks.save(luParLePharmacien).block())
+                .isInstanceOf(OptimisticLockingFailureException.class);
+        assertThat(relire().quantiteBloquee()).isEqualTo(2);
+    }
+
+    @Test
+    void leRetraitSortLesUnitesDuStockEtLaLiberationLesRend() {
+        stockDe(5);
+        stocks.bloquer(amoxicilline.getId(), officine.getId(), 3).block();
+
+        assertThat(stocks.consommer(amoxicilline.getId(), officine.getId(), 2).block()).isTrue();
+        Stock apresRetrait = relire();
+        assertThat(apresRetrait.quantite()).isEqualTo(3);
+        assertThat(apresRetrait.quantiteBloquee()).isEqualTo(1);
+
+        stocks.liberer(amoxicilline.getId(), officine.getId(), 1).block();
+        assertThat(relire().disponible()).isEqualTo(3);
+        assertThat(stocks.consommer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
+    }
+}

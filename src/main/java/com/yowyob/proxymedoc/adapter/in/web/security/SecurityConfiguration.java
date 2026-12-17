@@ -65,7 +65,8 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.GET, "/api/geo/**").permitAll()
                         // --- Médicaments et stocks ---
                         .pathMatchers(HttpMethod.GET, "/api/medicaments", "/api/medicaments/**").permitAll()
-                        .pathMatchers("/api/medicaments/*/stock").hasRole(PHARMACIE)
+                        .pathMatchers(HttpMethod.PUT, "/api/medicaments/*/stock").hasRole(PHARMACIE)
+                        .pathMatchers(HttpMethod.DELETE, "/api/medicaments/*/stock").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.POST, "/api/medicaments", "/api/medicaments/with-files").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.PUT, "/api/medicaments/*").hasAnyRole(PHARMACIE, ADMIN)
                         // --- Parcours patient ---

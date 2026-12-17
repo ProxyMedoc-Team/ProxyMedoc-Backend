@@ -130,9 +130,12 @@ public class CatalogueService implements CatalogueUseCase {
         return trouver(medicamentId)
                 .flatMap(m -> verifierProprietaire(pharmacien, m))
                 .flatMap(m -> stocks.findByMedicamentIdAndPharmacieId(m.getId(), m.getPharmacieId())
-                        .flatMap(stocks::delete)
+                        .flatMap(stock -> stock.estBloque()
+                                ? Mono.error(new IllegalArgumentException("Des réservations actives bloquent "
+                                        + stock.quantiteBloquee() + " unité(s) : refusez-les ou attendez leur expiration"))
+                                : stocks.delete(stock))
                         // La fiche est gardée si des réservations y font référence (historique).
-                        .then(reservations.existsByMedicamentId(m.getId()))
+                        .then(Mono.defer(() -> reservations.existsByMedicamentId(m.getId())))
                         .flatMap(reference -> reference ? Mono.<Void>empty() : medicaments.delete(m)));
     }
 

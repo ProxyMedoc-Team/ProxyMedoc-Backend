@@ -35,9 +35,15 @@ public interface ProfilsUseCase {
 
     /**
      * Vérifie la demande (rôle, nom, email, position) sans rien créer : appelé avant de créer le
-     * compte dans le Kernel, pour ne pas laisser de compte sans profil.
+     * compte dans le Kernel, pour ne pas laisser de compte sans profil. {@code email} est l'adresse
+     * effective : celle du jeton vérifié quand l'utilisateur est déjà authentifié.
      */
-    Mono<Void> verifier(DemandeInscription demande);
+    Mono<Void> verifier(DemandeInscription demande, String email);
+
+    /** Vérifie la demande avec l'email qu'elle contient (création de compte). */
+    default Mono<Void> verifier(DemandeInscription demande) {
+        return verifier(demande, demande.email());
+    }
 
     /**
      * Crée le profil (et la pharmacie, en attente de validation) du compte Kernel {@code identite}.
