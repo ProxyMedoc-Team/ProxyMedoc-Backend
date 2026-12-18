@@ -181,6 +181,7 @@ final class Payloads {
         m.put("resultatVerification", o.getResultatVerification() != null ? o.getResultatVerification().name() : null);
         m.put("motifVerification", o.getMotifVerification());
         m.put("dateVerification", o.getDateVerification());
+        m.put("prescriptionId", d.prescriptionId());
         return m;
     }
 
@@ -205,6 +206,7 @@ final class Payloads {
         m.put("code", p.getCode());
         m.put("statut", d.etat().name());
         m.put("version", p.getVersion());
+        m.put("origine", p.getOrigine() != null ? p.getOrigine().name() : null);
         m.put("medecinId", p.getMedecinId());
         m.put("medecinNom", d.medecinNom());
         m.put("patientId", p.getPatientId());
@@ -214,7 +216,11 @@ final class Payloads {
         m.put("dateExpiration", p.getDateExpiration());
         m.put("motifAnnulation", p.getMotifAnnulation());
         m.put("empreinte", p.getEmpreinte());
+        m.put("mention", p.mention());
         m.put("signature", p.getEmpreinte() == null ? null : Prescription.MENTION_SIGNATURE);
+        m.put("remplaceId", p.getRemplaceId());
+        m.put("remplaceeParId", p.getRemplaceeParId());
+        m.put("ordonnancePapierId", p.getOrdonnancePapierId());
         m.put("lignes", d.lignes().stream().map(Payloads::lignePrescription).toList());
         if (d.partageActif() != null) {
             Map<String, Object> partage = new LinkedHashMap<>();

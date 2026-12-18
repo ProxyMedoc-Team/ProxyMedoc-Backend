@@ -5,14 +5,15 @@ import java.util.List;
 import java.util.UUID;
 import com.yowyob.proxymedoc.domain.model.EtatPrescription;
 import com.yowyob.proxymedoc.domain.model.LignePrescription;
+import com.yowyob.proxymedoc.domain.model.OrigineOrdonnance;
 import com.yowyob.proxymedoc.domain.model.Partage;
 import com.yowyob.proxymedoc.domain.model.Prescription;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
 import reactor.core.publisher.Mono;
 
 /**
- * Bloc 3 — ordonnances numériques (ORD-01 à ORD-06) et leur partage avec une officine (PAR-01 à
- * PAR-03). Une ordonnance qui n'est pas visible par l'appelant est signalée « introuvable » (404),
+ * Bloc 3 — ordonnances numériques (ORD-01 à ORD-06), leur partage avec une officine (PAR-01 à
+ * PAR-03) et la transcription des ordonnances papier (PAP-03). Une ordonnance qui n'est pas visible par l'appelant est signalée « introuvable » (404),
  * pour ne pas révéler son existence. {@code version} : version lue par le client ; si l'ordonnance
  * a changé entre-temps, la commande est refusée (409, CONFLIT_VERSION). {@code null} = pas de contrôle.
  */
@@ -39,14 +40,31 @@ public interface PrescriptionsUseCase {
     /** ORD-02 : vérifie l'habilitation, verrouille, attribue code et empreinte. */
     Mono<PrescriptionDetaillee> emettre(UUID id, Utilisateur medecin, Long version, LocalDate dateExpiration);
 
-    /** ORD-03 : selon l'acteur, les plus récentes d'abord ; {@code etat} filtre si non nul. */
-    Mono<Page<PrescriptionDetaillee>> lister(Utilisateur user, EtatPrescription etat, Integer page, Integer taille);
+    /**
+     * ORD-03 : selon l'acteur, les plus récentes d'abord ; {@code etat} et {@code origine} filtrent
+     * s'ils ne sont pas nuls.
+     */
+    Mono<Page<PrescriptionDetaillee>> lister(Utilisateur user, EtatPrescription etat, OrigineOrdonnance origine,
+                                             Integer page, Integer taille);
 
     /** ORD-03 : avec le reliquat par ligne. */
     Mono<PrescriptionDetaillee> obtenir(UUID id, Utilisateur user);
 
     /** ORD-04 : annule le reliquat ; publie {@code PrescriptionCloturee}. */
     Mono<PrescriptionDetaillee> annuler(UUID id, Utilisateur medecin, Long version, String motif);
+
+    /**
+     * ORD-05 : corrige une ordonnance émise, avant toute délivrance. Elle passe à REMPLACEE (son
+     * partage prend fin, {@code PrescriptionCloturee} est publié) ; renvoie le nouveau brouillon lié,
+     * qui reprend ses lignes.
+     */
+    Mono<PrescriptionDetaillee> remplacer(UUID id, Utilisateur medecin, Long version);
+
+    /**
+     * PAP-03 : l'officine destinataire transcrit une ordonnance papier vérifiée conforme. Renvoie la
+     * prescription numérisée, émise et déjà transmise à cette officine.
+     */
+    Mono<PrescriptionDetaillee> transcrire(Long ordonnancePapierId, Utilisateur titulaire, List<LigneDemandee> lignes);
 
     /** PAR-01 : transmet l'ordonnance à une officine validée (un seul partage actif). */
     Mono<PrescriptionDetaillee> partager(UUID id, Utilisateur patient, Long pharmacieId);

@@ -64,6 +64,27 @@ public class LignePrescription {
         return l;
     }
 
+    /**
+     * ORD-05 : recopie la ligne dans la version corrigée, sans les quantités engagées ou délivrées
+     * (la nouvelle version repart de zéro).
+     */
+    public LignePrescription copierPour(UUID nouvellePrescriptionId) {
+        LignePrescription l = new LignePrescription();
+        l.prescriptionId = nouvellePrescriptionId;
+        l.ordre = ordre;
+        l.referentielId = referentielId;
+        l.denomination = denomination;
+        l.forme = forme;
+        l.dosage = dosage;
+        l.posologie = posologie;
+        l.duree = duree;
+        l.quantitePrescrite = quantitePrescrite;
+        l.unite = unite;
+        l.quantiteEngagee = 0;
+        l.quantiteDelivree = 0;
+        return l;
+    }
+
     public int prescrite() {
         return quantitePrescrite == null ? 0 : quantitePrescrite;
     }

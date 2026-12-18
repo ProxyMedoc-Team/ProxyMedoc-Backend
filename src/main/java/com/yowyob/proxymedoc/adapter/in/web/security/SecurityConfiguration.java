@@ -75,11 +75,13 @@ public class SecurityConfiguration {
                         // --- Parcours patient ---
                         .pathMatchers(HttpMethod.POST, "/api/reservations", "/api/ordonnances", "/api/ordonnances-papier")
                         .hasRole(PATIENT)
-                        .pathMatchers(HttpMethod.POST, "/api/ordonnances-papier/*/verification").hasRole(PHARMACIE)
+                        .pathMatchers(HttpMethod.POST, "/api/ordonnances-papier/*/verification",
+                                "/api/ordonnances/*/verification", "/api/ordonnances-papier/*/transcription",
+                                "/api/ordonnances/*/transcription").hasRole(PHARMACIE)
                         // --- Ordonnances numériques (bloc 3) : rôle requis, puis contrôle par objet
                         // dans le cas d'usage (auteur, patient, officine destinataire ; sinon 404).
                         .pathMatchers(HttpMethod.POST, "/api/prescriptions", "/api/prescriptions/*/emettre",
-                                "/api/prescriptions/*/annuler").hasRole(MEDECIN)
+                                "/api/prescriptions/*/annuler", "/api/prescriptions/*/remplacer").hasRole(MEDECIN)
                         .pathMatchers(HttpMethod.PUT, "/api/prescriptions/*/lignes").hasRole(MEDECIN)
                         .pathMatchers(HttpMethod.DELETE, "/api/prescriptions/*").hasRole(MEDECIN)
                         .pathMatchers(HttpMethod.POST, "/api/prescriptions/*/partages",

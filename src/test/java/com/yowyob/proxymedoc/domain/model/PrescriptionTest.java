@@ -168,4 +168,93 @@ class PrescriptionTest {
         assertThat(partage.getDateFin()).isEqualTo(maintenant);
         assertThatThrownBy(() -> partage.terminer(maintenant)).isInstanceOf(TransitionInterditeException.class);
     }
+
+    // ------------------------------------------------------------------ ORD-05
+
+    @Test
+    void laCorrectionCreeUnBrouillonLieEtMarqueLAncienneRemplacee() {
+        Prescription p = emise();
+        Prescription nouvelle = p.remplacer(medecin, lignes(p, 2), maintenant);
+
+        assertThat(p.getStatut()).isEqualTo(StatutPrescription.REMPLACEE);
+        assertThat(p.etat(List.of())).isEqualTo(EtatPrescription.REMPLACEE);
+        assertThat(p.getRemplaceeParId()).isEqualTo(nouvelle.getId());
+        assertThat(nouvelle.getRemplaceId()).isEqualTo(p.getId());
+        assertThat(nouvelle.estBrouillon()).isTrue();
+        assertThat(nouvelle.getOrigine()).isEqualTo(OrigineOrdonnance.ELECTRONIQUE);
+        assertThat(nouvelle.getPatientId()).isEqualTo(p.getPatientId());
+        assertThat(nouvelle.estDuMedecin(medecin)).isTrue();
+        assertThat(nouvelle.getCode()).isNull();
+        // L'ancienne version ne peut plus être corrigée une seconde fois.
+        assertThatThrownBy(() -> p.remplacer(medecin, List.of(), maintenant)).isInstanceOf(TransitionInterditeException.class);
+    }
+
+    @Test
+    void laCorrectionEstRefuseeApresDelivranceAvecEngagementOuParUnAutre() {
+        Prescription p = emise();
+        List<LignePrescription> lignes = lignes(p, 2);
+
+        assertThatThrownBy(() -> brouillon().remplacer(medecin, List.of(), maintenant))
+                .isInstanceOf(TransitionInterditeException.class);
+        assertThatThrownBy(() -> p.remplacer(medecin(8), lignes, maintenant)).isInstanceOf(AccesRefuseException.class);
+
+        lignes.get(0).setQuantiteEngagee(1);
+        assertThatThrownBy(() -> p.remplacer(medecin, lignes, maintenant))
+                .isInstanceOf(TransitionInterditeException.class).hasMessageContaining("réservation");
+
+        lignes.get(0).setQuantiteEngagee(0);
+        lignes.get(0).setQuantiteDelivree(1);
+        assertThatThrownBy(() -> p.remplacer(medecin, lignes, maintenant))
+                .isInstanceOf(TransitionInterditeException.class).hasMessageContaining("délivrée");
+
+        assertThatThrownBy(() -> p.remplacer(medecin, List.of(),
+                maintenant.plusDays(Prescription.EXPIRATION_PAR_DEFAUT_JOURS + 1)))
+                .isInstanceOf(TransitionInterditeException.class).hasMessageContaining("expirée");
+        assertThat(p.getStatut()).isEqualTo(StatutPrescription.EMISE);
+    }
+
+    // ------------------------------------------------------------------ PAP-03
+
+    private Ordonnance papier(ResultatVerification resultat) {
+        Ordonnance o = Ordonnance.envoyer(1L, 10L, "/uploads/x.pdf", "abc", false);
+        o.setId(8L);
+        if (resultat != null) {
+            o.verifier(pharmacien(2, 10L), resultat, "motif", maintenant);
+        }
+        return o;
+    }
+
+    @Test
+    void laTranscriptionDonneUneOrdonnanceNumeriseeEmiseSansMedecinNiSignature() {
+        Prescription p = Prescription.transcrire(papier(ResultatVerification.CONFORME), pharmacien(2, 10L), 5, maintenant);
+
+        assertThat(p.estNumerisee()).isTrue();
+        assertThat(p.getStatut()).isEqualTo(StatutPrescription.EMISE);
+        assertThat(p.getCode()).isEqualTo("NUM-2026-000005");
+        assertThat(p.getMedecinId()).isNull();
+        assertThat(p.getEmpreinte()).isNull();
+        assertThat(p.mention()).isEqualTo(Prescription.MENTION_NUMERISEE);
+        assertThat(p.getTranscripteurId()).isEqualTo(2L);
+        assertThat(p.getDateExpiration()).isEqualTo(aujourdHui.plusDays(Prescription.EXPIRATION_PAR_DEFAUT_JOURS));
+        assertThat(p.estVisiblePar(patient, false, aujourdHui)).isTrue();
+        assertThat(p.estVisiblePar(pharmacien(2, 10L), true, aujourdHui)).isTrue();
+        assertThat(p.estVisiblePar(medecin, false, aujourdHui)).isFalse();
+        // Pas de prescripteur : ni annulation ni correction par un médecin.
+        assertThatThrownBy(() -> p.annuler(medecin, "x", List.of())).isInstanceOf(TransitionInterditeException.class);
+        assertThatThrownBy(() -> p.remplacer(medecin, List.of(), maintenant)).isInstanceOf(TransitionInterditeException.class);
+    }
+
+    @Test
+    void laTranscriptionExigeLOfficineDestinataireEtUneVerificationConforme() {
+        assertThatThrownBy(() -> Prescription.transcrire(papier(ResultatVerification.CONFORME), pharmacien(3, 11L), 1, maintenant))
+                .isInstanceOf(AccesRefuseException.class);
+        assertThatThrownBy(() -> Prescription.transcrire(papier(null), pharmacien(2, 10L), 1, maintenant))
+                .isInstanceOf(TransitionInterditeException.class);
+        assertThatThrownBy(() -> Prescription.transcrire(papier(ResultatVerification.NON_VERIFIABLE), pharmacien(2, 10L), 1,
+                maintenant)).isInstanceOf(TransitionInterditeException.class);
+        Ordonnance annulee = papier(ResultatVerification.CONFORME);
+        annulee.changerStatut(patient, StatutOrdonnance.ANNULEE, null);
+        assertThatThrownBy(() -> Prescription.transcrire(annulee, pharmacien(2, 10L), 1, maintenant))
+                .isInstanceOf(TransitionInterditeException.class);
+    }
 }

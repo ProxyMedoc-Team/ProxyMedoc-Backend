@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase.OrdonnanceDetaillee;
 import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.PrescriptionRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
 import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
@@ -21,7 +22,12 @@ import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
 import com.yowyob.proxymedoc.domain.service.Empreinte;
+import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
+import com.yowyob.proxymedoc.domain.model.Prescription;
+import com.yowyob.proxymedoc.domain.model.ResultatVerification;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
 
 class OrdonnanceServiceTest {
 
@@ -29,6 +35,7 @@ class OrdonnanceServiceTest {
 
     private OrdonnanceRepositoryPort ordonnances;
     private StockageFichiersPort fichiers;
+    private PrescriptionRepositoryPort transcriptions;
     private OrdonnanceService service;
 
     @BeforeEach
@@ -37,7 +44,11 @@ class OrdonnanceServiceTest {
         PharmacieRepositoryPort pharmacies = mock(PharmacieRepositoryPort.class);
         fichiers = mock(StockageFichiersPort.class);
         Notificateur notificateur = mock(Notificateur.class);
-        service = new OrdonnanceService(ordonnances, pharmacies, mock(UtilisateurRepositoryPort.class), fichiers, notificateur);
+        transcriptions = mock(PrescriptionRepositoryPort.class);
+        service = new OrdonnanceService(ordonnances, pharmacies, mock(UtilisateurRepositoryPort.class), fichiers, notificateur,
+                transcriptions);
+        when(transcriptions.findByOrdonnancePapierId(anyLong())).thenReturn(Mono.empty());
+        when(transcriptions.findByOrdonnancePapierIds(any())).thenReturn(Flux.empty());
 
         when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(fichiers.stocker(any(), any(), any(), any())).thenReturn(Mono.just("/uploads/ordonnances/fichiers/x.pdf"));
@@ -67,5 +78,18 @@ class OrdonnanceServiceTest {
         OrdonnanceDetaillee d = service.envoyer(patient(1), 10L, new FichierEnvoye("o.pdf", PDF)).block();
 
         assertThat(d.ordonnance().estDoublonSuspect()).isTrue();
+    }
+
+    @Test
+    void uneOrdonnanceTranscriteNePeutPlusEtreReverifiee() {
+        Ordonnance o = Ordonnance.envoyer(1L, 10L, "/uploads/x.pdf", "abc", false);
+        o.setId(8L);
+        when(ordonnances.findById(8L)).thenReturn(Mono.just(o));
+        when(transcriptions.findByOrdonnancePapierId(8L)).thenReturn(Mono.just(new Prescription()));
+
+        StepVerifier.create(service.verifier(8L, pharmacien(2, 10L), ResultatVerification.NON_CONFORME, "faux"))
+                .expectError(TransitionInterditeException.class)
+                .verify();
+        assertThat(o.getResultatVerification()).isNull();
     }
 }

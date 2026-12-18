@@ -7,5 +7,6 @@ public enum EtatPrescription {
     PARTIELLEMENT_DELIVREE,
     TOTALEMENT_DELIVREE,
     ANNULEE,
-    EXPIREE
+    EXPIREE,
+    REMPLACEE
 }

@@ -25,6 +25,7 @@ import com.yowyob.proxymedoc.adapter.in.web.security.UtilisateurCourant;
 import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase;
 import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase.LigneDemandee;
 import com.yowyob.proxymedoc.domain.model.EtatPrescription;
+import com.yowyob.proxymedoc.domain.model.OrigineOrdonnance;
 import reactor.core.publisher.Mono;
 
 /**
@@ -72,6 +73,9 @@ public class PrescriptionController {
                                     @NotBlank(message = "Le motif est requis") @Size(max = 500) String motif) {
     }
 
+    public record RemplacementRequest(Long version) {
+    }
+
     public record PartageRequest(@NotNull(message = "L'officine destinataire est requise") Long pharmacieId) {
     }
 
@@ -110,14 +114,19 @@ public class PrescriptionController {
                 .map(Payloads::prescription);
     }
 
-    /** ORD-03 : selon l'acteur ; {@code statut} filtre sur l'état affiché. */
+    /**
+     * ORD-03 : selon l'acteur ; {@code statut} filtre sur l'état affiché, {@code origine}
+     * (ELECTRONIQUE ou NUMERISEE) sur la provenance.
+     */
     @GetMapping
     public Mono<Map<String, Object>> lister(@RequestParam(required = false) String statut,
+                                            @RequestParam(required = false) String origine,
                                             @RequestParam(required = false) Integer page,
                                             @RequestParam(required = false) Integer taille) {
-        EtatPrescription etat = etat(statut);
+        EtatPrescription etat = enumeration(EtatPrescription.class, statut, "Statut");
+        OrigineOrdonnance provenance = enumeration(OrigineOrdonnance.class, origine, "Origine");
         return courant.requis()
-                .flatMap(u -> prescriptions.lister(u, etat, page, taille))
+                .flatMap(u -> prescriptions.lister(u, etat, provenance, page, taille))
                 .map(p -> Payloads.page(p, Payloads::prescription));
     }
 
@@ -132,6 +141,20 @@ public class PrescriptionController {
     public Mono<Map<String, Object>> annuler(@PathVariable UUID id, @Valid @RequestBody AnnulationRequest r) {
         return courant.requis()
                 .flatMap(u -> prescriptions.annuler(id, u, r.version(), r.motif()))
+                .map(Payloads::prescription);
+    }
+
+    /**
+     * ORD-05 : corrige une ordonnance émise, avant toute délivrance (médecin auteur). L'ancienne
+     * passe à REMPLACEE ; la réponse est le nouveau brouillon lié, qui reprend ses lignes.
+     */
+    @PostMapping("/{id}/remplacer")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Mono<Map<String, Object>> remplacer(@PathVariable UUID id,
+                                               @RequestBody(required = false) RemplacementRequest r) {
+        Long version = r != null ? r.version() : null;
+        return courant.requis()
+                .flatMap(u -> prescriptions.remplacer(id, u, version))
                 .map(Payloads::prescription);
     }
 
@@ -159,14 +182,14 @@ public class PrescriptionController {
                 .map(Payloads::prescription);
     }
 
-    private static EtatPrescription etat(String statut) {
-        if (statut == null || statut.isBlank()) {
+    private static <E extends Enum<E>> E enumeration(Class<E> type, String valeur, String nom) {
+        if (valeur == null || valeur.isBlank()) {
             return null;
         }
         try {
-            return EtatPrescription.valueOf(statut.trim().toUpperCase(Locale.ROOT));
+            return Enum.valueOf(type, valeur.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Statut invalide : " + statut);
+            throw new IllegalArgumentException(nom + " invalide : " + valeur);
         }
     }
 }

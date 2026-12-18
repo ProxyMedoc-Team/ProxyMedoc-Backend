@@ -542,7 +542,7 @@ Transition interdite : 409. Mauvais acteur : 403. L'autre partie est notifiée.
 
 ## 5. Ordonnances papier `/api/ordonnances-papier` (anciennement `/api/ordonnances`)
 
-Les nouvelles routes (`/api/ordonnances-papier`, bloc 3 : PAP-01 et PAP-02) et les anciennes
+Les nouvelles routes (`/api/ordonnances-papier`, bloc 3 : PAP-01 à PAP-03) et les anciennes
 (`/api/ordonnances`) répondent toutes les deux, avec les mêmes formats, tant que le frontend n'est pas
 passé aux nouvelles.
 
@@ -553,6 +553,7 @@ passé aux nouvelles.
 | GET | `/api/ordonnances-papier/{id}` | Connecté | Une ordonnance |
 | GET | `/api/ordonnances-papier/{id}/fichier` | Connecté | Télécharger le fichier |
 | POST | `/api/ordonnances-papier/{id}/verification` | Pharmacie destinataire | Conforme / non conforme / non vérifiable |
+| POST | `/api/ordonnances-papier/{id}/transcription` | Pharmacie destinataire | Saisir les lignes (ordonnance numérisée) |
 | PATCH | `/api/ordonnances-papier/{id}/statut` | Connecté | Traiter ou annuler |
 
 Seuls le patient et la pharmacie destinataire y ont accès. L'admin n'y a pas accès (données
@@ -584,9 +585,13 @@ indique `"doublonSuspect": true` (le dépôt n'est pas bloqué ; c'est une alert
   "doublonSuspect": false,
   "resultatVerification": null,
   "motifVerification": null,
-  "dateVerification": null
+  "dateVerification": null,
+  "prescriptionId": null
 }
 ```
+
+`prescriptionId` : identifiant de la transcription (PAP-03), à lire avec `GET /api/prescriptions/{id}`,
+ou `null` si l'ordonnance n'a pas été transcrite.
 
 ### POST `/api/ordonnances-papier/{id}/verification` (pharmacie destinataire)
 
@@ -595,7 +600,23 @@ indique `"doublonSuspect": true` (le dépôt n'est pas bloqué ; c'est une alert
 ```
 
 `resultat` : `CONFORME`, `NON_CONFORME` (motif obligatoire) ou `NON_VERIFIABLE`. Impossible sur une
-ordonnance annulée (409). Réponse : l'ordonnance, avec `doublonSuspect` pour attirer l'attention.
+ordonnance annulée ou déjà transcrite (409). Réponse : l'ordonnance, avec `doublonSuspect` pour attirer l'attention.
+
+### POST `/api/ordonnances-papier/{id}/transcription` (pharmacie destinataire)
+
+```json
+{ "lignes": [ { "referentielId": 1, "posologie": "1 cp matin et soir", "duree": "7 jours",
+                "quantite": 2, "unite": "boîte" } ] }
+```
+
+Mêmes lignes que pour une ordonnance numérique (voir section 12). Exige une vérification `CONFORME`
+au préalable (sinon 409). Une ordonnance papier ne se transcrit qu'une fois (409).
+
+Réponse **201** : une ordonnance numérique d'origine `NUMERISEE` (format de la section 12), émise
+d'emblée, avec un code `NUM-AAAA-NNNNNN`, sans médecin ni empreinte, la mention « Transcription
+d'une ordonnance papier, non signée », et déjà transmise à l'officine qui l'a saisie. Elle sert
+ensuite à réserver et à délivrer comme une ordonnance électronique ; le patient la voit et peut la
+transférer à une autre officine.
 
 ### GET `/api/ordonnances/{id}/fichier`
 
@@ -828,10 +849,10 @@ Sans route :
 | PUT | `/api/prescriptions/{id}/lignes` | Médecin | { version, lignes[] } ; brouillon uniquement | ORD-01 | **disponible** |
 | DELETE | `/api/prescriptions/{id}` | Médecin | brouillon uniquement | ORD-01 | **disponible** |
 | POST | `/api/prescriptions/{id}/emettre` | Médecin habilité | { version, dateExpiration? } | ORD-02 | **disponible** |
-| GET | `/api/prescriptions?statut=&page=&taille=` | Patient, Médecin, Officine | filtré selon le rôle | ORD-03 | **disponible** |
+| GET | `/api/prescriptions?statut=&origine=&page=&taille=` | Patient, Médecin, Officine | filtré selon le rôle | ORD-03 | **disponible** |
 | GET | `/api/prescriptions/{id}` | Patient, Médecin, Officine | avec reliquat par ligne | ORD-03 | **disponible** |
 | POST | `/api/prescriptions/{id}/annuler` | Médecin | { version, motif } | ORD-04 | **disponible** |
-| POST | `/api/prescriptions/{id}/remplacer` | Médecin | renvoie le nouveau brouillon | ORD-05 | nouvelle |
+| POST | `/api/prescriptions/{id}/remplacer` | Médecin | { version } ; renvoie le nouveau brouillon (201) | ORD-05 | **disponible** |
 | POST | `/api/prescriptions/{id}/partages` | Patient | { pharmacieId } | PAR-01 | **disponible** |
 | DELETE | `/api/prescriptions/{id}/partages/actif` | Patient | révoquer | PAR-02 | **disponible** |
 | POST | `/api/prescriptions/{id}/partages/transferer` | Patient | { pharmacieId } | PAR-02 | **disponible** |
@@ -840,14 +861,14 @@ Sans route :
 | GET | `/api/ordonnances-papier/{id}` | Patient, Officine |  | PAP-01 | **disponible** |
 | GET | `/api/ordonnances-papier/{id}/fichier` | Patient, Officine | téléchargement direct contrôlé ; lien à durée limitée avec TEC-03 | PAP-01 | **disponible** |
 | POST | `/api/ordonnances-papier/{id}/verification` | Officine destinataire | { resultat, motif } | PAP-02 | **disponible** |
-| POST | `/api/ordonnances-papier/{id}/transcription` | Titulaire | { lignes[] } | PAP-03 | nouvelle |
+| POST | `/api/ordonnances-papier/{id}/transcription` | Officine destinataire | { lignes[] } ; renvoie l'ordonnance numérisée (201) | PAP-03 | **disponible** |
 
 Sans route :
 - ORD-06 : tâche planifiée (au démarrage puis chaque nuit à 1 h 15) ; l'ordonnance passe à `EXPIREE`.
 - ORD-07 : prescrit, engagé, délivré et reliquat sont renvoyés par `GET /api/prescriptions/{id}`. Le
   bloc 4 les met à jour par l'interface interne `PrescriptionsEngagementUseCase`
   (`engager`, `desengager`, `delivrer`), dans sa propre transaction.
-- PAR-03 : automatique (expiration, annulation, délivrance totale) : le partage passe à `TERMINE`.
+- PAR-03 : automatique (expiration, annulation, correction, délivrance totale) : le partage passe à `TERMINE`.
 
 **Règles du bloc 3 (déjà en place)**
 
@@ -867,8 +888,16 @@ Sans route :
   changé entre-temps : 409 `CONFLIT_VERSION`, il faut la relire.
 - **Partage** : une seule officine à la fois. Le transfert et la révocation sont refusés (409) tant
   qu'une réservation en cours bloque des quantités chez l'officine actuelle.
-- **Annulation et expiration** : le partage prend fin et l'événement `PrescriptionCloturee` est publié
-  pour que le bloc 4 libère les réservations ouvertes.
+- **Annulation, correction et expiration** : le partage prend fin et l'événement
+  `PrescriptionCloturee` est publié pour que le bloc 4 libère les réservations ouvertes.
+- **Correction (ORD-05)** : le médecin auteur corrige une ordonnance émise et encore valable.
+  L'ancienne passe à `REMPLACEE` (`remplaceeParId`) ; la réponse est un nouveau brouillon
+  (`remplaceId`) qui reprend les lignes, à modifier puis émettre (nouveau code). Refusé (409) dès
+  qu'une quantité a été délivrée (il faut alors annuler le reliquat), tant qu'une réservation bloque
+  des quantités, ou si l'ordonnance a déjà été corrigée. Le patient doit la retransmettre à une officine.
+- **Ordonnance numérisée (PAP-03)** : `origine` vaut `NUMERISEE` (sinon `ELECTRONIQUE`). Elle n'a ni
+  médecin ni signature ; elle ne s'annule ni ne se corrige par un médecin. Le filtre `origine=` de la
+  liste permet de les distinguer.
 - **Notifications** : jamais de nom de médicament, seulement le code de l'ordonnance.
 
 **Ordonnance numérique (réponse)**
@@ -879,13 +908,16 @@ Sans route :
   "code": "ORD-2026-000001",
   "statut": "PARTIELLEMENT_DELIVREE",
   "version": 4,
+  "origine": "ELECTRONIQUE",
   "medecinId": 2, "medecinNom": "Dr Paul Kamga",
   "patientId": 3, "patientNom": "Awa",
   "dateCreation": "2026-12-17T10:02:11", "dateEmission": "2026-12-17T10:05:40",
   "dateExpiration": "2027-03-17",
   "motifAnnulation": null,
   "empreinte": "7f07b0c2b08b4dac…",
+  "mention": "Signature technique, sans valeur légale",
   "signature": "Signature technique, sans valeur légale",
+  "remplaceId": null, "remplaceeParId": null, "ordonnancePapierId": null,
   "lignes": [
     { "id": 1, "ordre": 1, "referentielId": 1, "denomination": "Amoxicilline", "forme": "comprime",
       "dosage": "250mg", "posologie": "1 cp matin et soir", "duree": "7 jours",
@@ -895,8 +927,9 @@ Sans route :
 }
 ```
 
-`statut` : `BROUILLON`, `EMISE`, `PARTIELLEMENT_DELIVREE`, `TOTALEMENT_DELIVREE`, `ANNULEE` ou
-`EXPIREE`. La liste renvoie `{ "contenu": [...], "page": 0, "taille": 20, "total": 1 }`.
+`statut` : `BROUILLON`, `EMISE`, `PARTIELLEMENT_DELIVREE`, `TOTALEMENT_DELIVREE`, `ANNULEE`,
+`EXPIREE` ou `REMPLACEE`. `mention` : texte à afficher selon l'origine (`null` pour un brouillon) ;
+`signature` reste renseigné pour les seules ordonnances électroniques. La liste renvoie `{ "contenu": [...], "page": 0, "taille": 20, "total": 1 }`.
 
 ## 13. Bloc 4 · Réservation, délivrance et reçu
 
