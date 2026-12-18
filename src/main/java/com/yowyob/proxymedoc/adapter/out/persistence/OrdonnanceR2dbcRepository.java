@@ -8,4 +8,5 @@ interface OrdonnanceR2dbcRepository extends ReactiveCrudRepository<OrdonnanceEnt
 
     Flux<OrdonnanceEntity> findByPatientIdOrderByDateEnvoiDesc(Long patientId);
     Flux<OrdonnanceEntity> findByPharmacieIdOrderByDateEnvoiDesc(Long pharmacieId);
+    Mono<Boolean> existsByEmpreinte(String empreinte);
 }

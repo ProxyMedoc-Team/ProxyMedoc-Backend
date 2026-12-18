@@ -11,4 +11,6 @@ public interface OrdonnanceRepositoryPort {
     /** Les plus récentes d'abord. */
     Flux<Ordonnance> findByPharmacieId(Long pharmacieId);
     Mono<Ordonnance> save(Ordonnance ordonnance);
+    /** Vrai si un fichier de même empreinte a déjà été déposé (suspicion de doublon, PAP-02). */
+    Mono<Boolean> existsByEmpreinte(String empreinte);
 }

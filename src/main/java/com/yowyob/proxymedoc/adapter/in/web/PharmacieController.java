@@ -115,7 +115,7 @@ public class PharmacieController {
 
     @GetMapping("/me")
     public Mono<Map<String, Object>> maPharmacie() {
-        return courant.requis().flatMap(pharmacies::maPharmacie).flatMap(pharmacies::detailler).map(Payloads::pharmacie);
+        return courant.requis().flatMap(pharmacies::maPharmacie).flatMap(pharmacies::detailler).map(d -> Payloads.pharmacie(d, true));
     }
 
     @PutMapping("/me")
@@ -123,7 +123,7 @@ public class PharmacieController {
         return courant.requis()
                 .flatMap(u -> pharmacies.majInfos(u, infos.versDomaine()))
                 .flatMap(pharmacies::detailler)
-                .map(d -> Payloads.succes("Informations pharmacie mises à jour", "pharmacy", Payloads.pharmacie(d)));
+                .map(d -> Payloads.succes("Informations pharmacie mises à jour", "pharmacy", Payloads.pharmacie(d, true)));
     }
 
     /** Multipart : photo1, photo2, photo3 remplacent leur emplacement ; supprimer=1,3 vide les emplacements. */
@@ -143,7 +143,7 @@ public class PharmacieController {
                             List.<FichierEnvoye>of(t.getT1(), t.getT2(), t.getT3()), supprimer)));
         })
                 .flatMap(pharmacies::detailler)
-                .map(d -> Payloads.succes("Photos mises à jour", "pharmacy", Payloads.pharmacie(d)));
+                .map(d -> Payloads.succes("Photos mises à jour", "pharmacy", Payloads.pharmacie(d, true)));
     }
 
     /** Recherche patient multicritère : GET /api/pharmacies/search?q=paracetamol 500&lat=..&lon=.. */

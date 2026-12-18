@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.service;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
@@ -15,6 +16,8 @@ import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
+import com.yowyob.proxymedoc.domain.model.ResultatVerification;
+import com.yowyob.proxymedoc.domain.service.Empreinte;
 import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.StatutOrdonnance;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
@@ -56,11 +59,18 @@ public class OrdonnanceService implements OrdonnancesUseCase {
         return pharmacies.findById(pharmacieId)
                 .filter(Pharmacie::estValidee)
                 .switchIfEmpty(Mono.error(new IllegalArgumentException("Pharmacie introuvable")))
-                .flatMap(pharmacie -> fichiers.stocker(fichier, "ordonnances", "fichiers", TypeFichier.DOCUMENT)
-                        .flatMap(url -> ordonnances.save(Ordonnance.envoyer(patient.getId(), pharmacieId, url)))
-                        .flatMap(saved -> notificateur.notifierPharmacie(pharmacieId, TypeNotification.ORDONNANCE,
-                                        "Nouvelle ordonnance n°" + saved.getId() + " reçue")
-                                .thenReturn(new OrdonnanceDetaillee(saved, patient.nomAffiche(), pharmacie.getNom()))));
+                .flatMap(pharmacie -> {
+                    // Empreinte du fichier tel qu'envoyé : une même image déjà déposée est signalée
+                    // au pharmacien (suspicion de réutilisation), sans bloquer le patient.
+                    String empreinte = Empreinte.sha256(fichier.contenu());
+                    return ordonnances.existsByEmpreinte(empreinte)
+                            .flatMap(doublon -> fichiers.stocker(fichier, "ordonnances", "fichiers", TypeFichier.ORDONNANCE)
+                                    .flatMap(url -> ordonnances.save(Ordonnance.envoyer(patient.getId(), pharmacieId,
+                                            url, empreinte, doublon))))
+                            .flatMap(saved -> notificateur.notifierPharmacie(pharmacieId, TypeNotification.ORDONNANCE,
+                                            "Nouvelle ordonnance papier n°" + saved.getId() + " reçue")
+                                    .thenReturn(new OrdonnanceDetaillee(saved, patient.nomAffiche(), pharmacie.getNom())));
+                });
     }
 
     /** Patient : les siennes. Pharmacien : celles reçues. L'admin n'y a pas accès (donnée médicale). */
@@ -99,6 +109,17 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                 })
                 .flatMap(saved -> detailler(List.of(saved)).single())
                 .flatMap(d -> notifierChangement(d).thenReturn(d));
+    }
+
+    @Override
+    @Transactional
+    public Mono<OrdonnanceDetaillee> verifier(Long id, Utilisateur user, ResultatVerification resultat, String motif) {
+        return trouverVisible(id, user)
+                .flatMap(o -> {
+                    o.verifier(user, resultat, motif, LocalDateTime.now());
+                    return ordonnances.save(o);
+                })
+                .flatMap(saved -> detailler(List.of(saved)).single());
     }
 
     private Mono<Void> notifierChangement(OrdonnanceDetaillee d) {

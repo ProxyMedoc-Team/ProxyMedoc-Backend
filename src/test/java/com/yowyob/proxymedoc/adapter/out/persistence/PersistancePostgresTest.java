@@ -140,7 +140,7 @@ class PersistancePostgresTest {
 
         assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 2).block()).isTrue();
 
-        luParLePharmacien.mettreAJour(null, 900.0, null);
+        luParLePharmacien.mettreAJour(null, 900, null);
         assertThatThrownBy(() -> stocks.save(luParLePharmacien).block())
                 .isInstanceOf(OptimisticLockingFailureException.class);
         assertThat(relire().quantiteBloquee()).isEqualTo(2);

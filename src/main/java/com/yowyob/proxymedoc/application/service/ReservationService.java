@@ -77,10 +77,9 @@ public class ReservationService implements ReservationsUseCase {
                                             ? reservations.save(reservation)
                                                     .flatMap(saved -> notificateur.notifierPharmacie(pharmacieId,
                                                                     TypeNotification.RESERVATION,
-                                                                    "Nouvelle réservation n°" + saved.getId() + " : "
-                                                                            + saved.getQuantite() + " × "
-                                                                            + t.getT1().getDenomination()
-                                                                            + " (jusqu'au " + saved.getDateExpiration() + ")")
+                                                                    "Nouvelle réservation n°" + saved.getId()
+                                                                            + " (à retirer avant le "
+                                                                            + saved.getDateExpiration() + ")")
                                                             .thenReturn(new ReservationDetaillee(saved,
                                                                     t.getT1().getDenomination(), t.getT2().getNom(),
                                                                     patient.nomAffiche())))
@@ -146,17 +145,20 @@ public class ReservationService implements ReservationsUseCase {
         return r.getQuantite() == null ? 0 : r.getQuantite();
     }
 
+    /**
+     * Messages neutres (NOT-01) : jamais de nom de médicament ni de quantité, la notification
+     * pouvant s'afficher sur un écran verrouillé. Le détail se lit dans la réservation.
+     */
     private Mono<Void> notifierChangement(ReservationDetaillee d) {
         Reservation r = d.reservation();
-        String med = d.medicamentNom() != null ? d.medicamentNom() : "votre médicament";
         String pharmacie = d.pharmacieNom() != null ? d.pharmacieNom() : "la pharmacie";
         return switch (r.getStatut()) {
             case VALIDE -> notificateur.notifier(r.getPatientId(), TypeNotification.RESERVATION,
-                    "Votre réservation de " + med + " est confirmée par " + pharmacie + " (jusqu'au " + r.getDateExpiration() + ")");
+                    "Votre réservation n°" + r.getId() + " est confirmée par " + pharmacie + " (jusqu'au " + r.getDateExpiration() + ")");
             case REFUSEE -> notificateur.notifier(r.getPatientId(), TypeNotification.RESERVATION,
-                    "Votre réservation de " + med + " a été refusée par " + pharmacie + " : " + r.getMotifRefus());
+                    "Votre réservation n°" + r.getId() + " a été refusée par " + pharmacie + " : " + r.getMotifRefus());
             case ANNULEE -> notificateur.notifierPharmacie(r.getPharmacieId(), TypeNotification.RESERVATION,
-                    "La réservation n°" + r.getId() + " (" + med + ") a été annulée par le patient");
+                    "La réservation n°" + r.getId() + " a été annulée par le patient");
             default -> Mono.empty();
         };
     }
@@ -177,11 +179,8 @@ public class ReservationService implements ReservationsUseCase {
                             LOGGER.warn("Expiration de la réservation n°{} reportée : {}", r.getId(), e.getMessage());
                             return Mono.empty();
                         }))
-                .concatMap(r -> medicaments.findById(r.getMedicamentId())
-                        .map(Medicament::getDenomination)
-                        .defaultIfEmpty("votre médicament")
-                        .flatMap(med -> notificateur.notifier(r.getPatientId(), TypeNotification.RESERVATION,
-                                "Votre réservation de " + med + " a expiré le " + r.getDateExpiration()))
+                .concatMap(r -> notificateur.notifier(r.getPatientId(), TypeNotification.RESERVATION,
+                                "Votre réservation n°" + r.getId() + " a expiré le " + r.getDateExpiration())
                         .thenReturn(r))
                 .count();
     }

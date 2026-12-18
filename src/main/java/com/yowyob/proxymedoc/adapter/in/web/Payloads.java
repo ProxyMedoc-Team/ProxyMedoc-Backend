@@ -1,18 +1,24 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Function;
 import com.yowyob.proxymedoc.application.port.in.CatalogueUseCase.FicheMedicament;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase.OrdonnanceDetaillee;
+import com.yowyob.proxymedoc.application.port.in.Page;
+import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase.PrescriptionDetaillee;
 import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase.LigneCatalogue;
 import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase.PharmacieDetaillee;
 import com.yowyob.proxymedoc.application.port.in.ReservationsUseCase.ReservationDetaillee;
+import com.yowyob.proxymedoc.domain.model.LignePrescription;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.Notification;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
+import com.yowyob.proxymedoc.domain.model.Prescription;
 import com.yowyob.proxymedoc.domain.model.Reservation;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
@@ -31,8 +37,16 @@ final class Payloads {
         return statut == null ? "attente" : statut.libelleFrontend();
     }
 
-    /** Pharmacie avec son catalogue (« meds ») : /me, /{id}/details, /with-stocks. */
+    /** Pharmacie avec son catalogue (« meds ») vue par le public : /{id}/details, /with-stocks. */
     static Map<String, Object> pharmacie(PharmacieDetaillee d) {
+        return pharmacie(d, false);
+    }
+
+    /**
+     * Pharmacie avec son catalogue. {@code vueOfficine} : l'officine elle-même (/me) voit ses
+     * quantités exactes ; le public ne voit qu'un indicateur (STK-04).
+     */
+    static Map<String, Object> pharmacie(PharmacieDetaillee d, boolean vueOfficine) {
         Pharmacie p = d.pharmacie();
         Map<String, Object> m = new HashMap<>();
         m.put("id", p.getId());
@@ -56,19 +70,29 @@ final class Payloads {
         m.put("photo2Url", p.getPhoto2Url());
         m.put("photo3Url", p.getPhoto3Url());
         m.put("images", p.images());
-        m.put("meds", d.catalogue().stream().map(Payloads::medicament).toList());
+        m.put("meds", d.catalogue().stream().map(l -> medicament(l, vueOfficine)).toList());
         return m;
     }
 
-    /** Un médicament tel que vendu par une pharmacie (prix et stock de cette pharmacie). */
-    static Map<String, Object> medicament(LigneCatalogue l) {
+    /**
+     * Un médicament tel que vendu par une pharmacie : prix en XAF et, selon le lecteur, quantités
+     * exactes (l'officine) ou indicateur daté (le public, STK-04).
+     */
+    static Map<String, Object> medicament(LigneCatalogue l, boolean vueOfficine) {
         Medicament med = l.medicament();
         Map<String, Object> m = new HashMap<>();
         m.put("id", med.getId());
         m.put("nom", med.getDenomination());
         m.put("denomination", med.getDenomination());
         m.put("prix", l.stock().getPrixUnitaire());
-        m.put("stock", l.stock().getQuantiteDisponible());
+        if (vueOfficine) {
+            m.put("stock", l.stock().quantite());
+            m.put("quantiteBloquee", l.stock().quantiteBloquee());
+            m.put("disponible", l.stock().disponible());
+            m.put("seuilAlerte", l.stock().getSeuilAlerte());
+        }
+        m.put("indicateur", l.stock().indicateur().name());
+        m.put("dateMaj", l.stock().getDateMaj());
         m.put("description", med.getDescription());
         m.put("dispo", l.stock().estDisponible());
         m.put("image", med.getImageUrl());
@@ -153,6 +177,72 @@ final class Payloads {
         m.put("patientNom", d.patientNom());
         m.put("pharmacieId", o.getPharmacieId());
         m.put("pharmacieNom", d.pharmacieNom());
+        m.put("doublonSuspect", o.estDoublonSuspect());
+        m.put("resultatVerification", o.getResultatVerification() != null ? o.getResultatVerification().name() : null);
+        m.put("motifVerification", o.getMotifVerification());
+        m.put("dateVerification", o.getDateVerification());
+        return m;
+    }
+
+    /** Liste paginée (TEC-02) : { contenu[], page, taille, total }. */
+    static <T> Map<String, Object> page(Page<T> page, Function<T, Map<String, Object>> element) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("contenu", page.contenu().stream().map(element).toList());
+        m.put("page", page.page());
+        m.put("taille", page.taille());
+        m.put("total", page.total());
+        return m;
+    }
+
+    /**
+     * Ordonnance numérique avec ses lignes et le reliquat de chacune (ORD-03, ORD-07). La
+     * {@code version} est à renvoyer dans les commandes (409 CONFLIT_VERSION si elle a changé).
+     */
+    static Map<String, Object> prescription(PrescriptionDetaillee d) {
+        Prescription p = d.prescription();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", p.getId());
+        m.put("code", p.getCode());
+        m.put("statut", d.etat().name());
+        m.put("version", p.getVersion());
+        m.put("medecinId", p.getMedecinId());
+        m.put("medecinNom", d.medecinNom());
+        m.put("patientId", p.getPatientId());
+        m.put("patientNom", d.patientNom());
+        m.put("dateCreation", p.getDateCreation());
+        m.put("dateEmission", p.getDateEmission());
+        m.put("dateExpiration", p.getDateExpiration());
+        m.put("motifAnnulation", p.getMotifAnnulation());
+        m.put("empreinte", p.getEmpreinte());
+        m.put("signature", p.getEmpreinte() == null ? null : Prescription.MENTION_SIGNATURE);
+        m.put("lignes", d.lignes().stream().map(Payloads::lignePrescription).toList());
+        if (d.partageActif() != null) {
+            Map<String, Object> partage = new LinkedHashMap<>();
+            partage.put("pharmacieId", d.partageActif().getPharmacieId());
+            partage.put("pharmacieNom", d.pharmacieNom());
+            partage.put("depuis", d.partageActif().getDateDebut());
+            m.put("partage", partage);
+        } else {
+            m.put("partage", null);
+        }
+        return m;
+    }
+
+    private static Map<String, Object> lignePrescription(LignePrescription l) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", l.getId());
+        m.put("ordre", l.getOrdre());
+        m.put("referentielId", l.getReferentielId());
+        m.put("denomination", l.getDenomination());
+        m.put("forme", l.getForme());
+        m.put("dosage", l.getDosage());
+        m.put("posologie", l.getPosologie());
+        m.put("duree", l.getDuree());
+        m.put("quantitePrescrite", l.prescrite());
+        m.put("unite", l.getUnite());
+        m.put("quantiteEngagee", l.engagee());
+        m.put("quantiteDelivree", l.delivree());
+        m.put("reliquat", l.reliquat());
         return m;
     }
 
@@ -188,7 +278,7 @@ final class Payloads {
         m.put("dosageMatch", e.dosageMatch());
         m.put("prix", e.prix());
         m.put("score", e.score());
-        m.put("med", medicament(new LigneCatalogue(e.offre().medicament(), e.offre().stock())));
+        m.put("med", medicament(new LigneCatalogue(e.offre().medicament(), e.offre().stock()), false));
         return m;
     }
 

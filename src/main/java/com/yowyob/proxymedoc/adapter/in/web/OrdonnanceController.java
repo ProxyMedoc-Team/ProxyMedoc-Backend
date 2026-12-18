@@ -1,6 +1,7 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -15,13 +16,21 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import com.yowyob.proxymedoc.adapter.in.web.security.UtilisateurCourant;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase;
+import com.yowyob.proxymedoc.domain.model.ResultatVerification;
 import com.yowyob.proxymedoc.domain.model.StatutOrdonnance;
 import reactor.core.publisher.Mono;
 
+/**
+ * Ordonnances papier (bloc 3, PAP-01 et PAP-02). Nouvelles routes : {@code /api/ordonnances-papier}.
+ * Les anciennes routes {@code /api/ordonnances} restent servies tant que le frontend n'est pas passé
+ * aux nouvelles.
+ */
 @RestController
-@RequestMapping("/api/ordonnances")
+@RequestMapping({"/api/ordonnances-papier", "/api/ordonnances"})
 public class OrdonnanceController {
 
     private final OrdonnancesUseCase ordonnances;
@@ -32,7 +41,10 @@ public class OrdonnanceController {
         this.courant = courant;
     }
 
-    /** Multipart : champ « pharmacieId » + fichier « fichier » (PDF, JPG, PNG ou WEBP, 10 Mo max). */
+    /**
+     * Multipart : champ « pharmacieId » + fichier « fichier » (PDF, JPG ou PNG, 5 Mo max ; 413 si trop
+     * gros, 415 si le type est refusé). Les métadonnées des photos sont retirées.
+     */
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Mono<Map<String, Object>> envoyer(ServerWebExchange exchange) {
         return exchange.getMultipartData().flatMap(parts -> {
@@ -67,6 +79,25 @@ public class OrdonnanceController {
                         .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"ordonnance-" + id + "\"")
                         .cacheControl(CacheControl.noStore())
                         .body(f.contenu()));
+    }
+
+    public record VerificationRequest(
+            @NotBlank(message = "Le résultat est requis (CONFORME, NON_CONFORME ou NON_VERIFIABLE)") String resultat,
+            @Size(max = 500, message = "Le motif ne doit pas dépasser 500 caractères") String motif) {
+    }
+
+    /** PAP-02 : vérification par la pharmacie destinataire ; la réponse signale un doublon suspect. */
+    @PostMapping("/{id}/verification")
+    public Mono<Map<String, Object>> verifier(@PathVariable Long id, @Valid @RequestBody VerificationRequest r) {
+        ResultatVerification resultat;
+        try {
+            resultat = ResultatVerification.valueOf(r.resultat().trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            return Mono.error(new IllegalArgumentException("Résultat invalide : " + r.resultat()));
+        }
+        return courant.requis()
+                .flatMap(u -> ordonnances.verifier(id, u, resultat, r.motif()))
+                .map(Payloads::ordonnance);
     }
 
     /** {"statut": "VALIDEE|REFUSEE|PRETE|ANNULEE", "motif": "commentaire de la pharmacie"}. */

@@ -32,7 +32,7 @@ public class DonneesDemo implements ApplicationRunner {
     private record Fiche(String denomination, String categorie, String description, String forme, String dosage) {
     }
 
-    private record Offre(Fiche fiche, int quantite, double prix, int seuil) {
+    private record Offre(Fiche fiche, int quantite, int prix, int seuil) {
     }
 
     private record Officine(String nom, String adresse, double lat, double lon, String telephone, String horaires,

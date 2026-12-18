@@ -53,19 +53,19 @@ class CatalogueServiceTest {
         Medicament fiche = new Medicament();
         fiche.setDenomination(" Doliprane ");
         fiche.setPharmacieId(999L);
-        var f = service.creer(pharmacien(2, 10L), fiche, 12, 800.0, null, null).block();
+        var f = service.creer(pharmacien(2, 10L), fiche, 12, 800, null, null).block();
         assertThat(f.medicament().getPharmacieId()).isEqualTo(10L);
         assertThat(f.medicament().getDenomination()).isEqualTo("Doliprane");
         assertThat(f.pharmacieNom()).isEqualTo("Pharmacie 10");
         ArgumentCaptor<Stock> stock = ArgumentCaptor.forClass(Stock.class);
         verify(stocks).save(stock.capture());
         assertThat(stock.getValue().getQuantiteDisponible()).isEqualTo(12);
-        assertThat(stock.getValue().getPrixUnitaire()).isEqualTo(800.0);
+        assertThat(stock.getValue().getPrixUnitaire()).isEqualTo(800);
     }
 
     @Test
     void sansPharmacieOnNePeutPasCreer() {
-        StepVerifier.create(service.creer(patient(1), new Medicament(), 1, 1.0, null, null))
+        StepVerifier.create(service.creer(patient(1), new Medicament(), 1, 1, null, null))
                 .expectError(AccesRefuseException.class).verify();
     }
 

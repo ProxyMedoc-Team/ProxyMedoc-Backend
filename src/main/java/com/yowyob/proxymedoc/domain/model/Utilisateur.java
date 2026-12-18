@@ -32,6 +32,10 @@ public class Utilisateur {
         return role == Role.PATIENT;
     }
 
+    public boolean estMedecin() {
+        return role == Role.MEDECIN;
+    }
+
     /** Vrai si l'utilisateur est un pharmacien qui gère cette pharmacie. */
     public boolean gere(Long idPharmacie) {
         return role == Role.PHARMACIE && pharmacieId != null && Objects.equals(pharmacieId, idPharmacie);

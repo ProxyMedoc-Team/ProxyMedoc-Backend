@@ -26,6 +26,20 @@ public final class Fixtures {
         return u;
     }
 
+    public static Utilisateur medecin(long id) {
+        Utilisateur u = new Utilisateur();
+        u.setId(id);
+        u.setRole(Role.MEDECIN);
+        u.setPrenom("Paul");
+        u.setNom("Medecin" + id);
+        u.setEmail("medecin" + id + "@test.cm");
+        return u;
+    }
+
+    public static ProduitReference produit(long id, String denomination) {
+        return new ProduitReference(id, denomination, "comprimé", "500 mg", true);
+    }
+
     public static Utilisateur admin(long id) {
         Utilisateur u = new Utilisateur();
         u.setId(id);
@@ -54,7 +68,7 @@ public final class Fixtures {
         return m;
     }
 
-    public static Stock stock(long id, Long medicamentId, Long pharmacieId, int quantite, double prix) {
+    public static Stock stock(long id, Long medicamentId, Long pharmacieId, int quantite, int prix) {
         Stock s = Stock.nouveau(medicamentId, pharmacieId);
         s.setId(id);
         s.setQuantiteDisponible(quantite);
