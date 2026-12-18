@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.port.in;
 
+import java.util.UUID;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort.FichierStocke;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
@@ -11,7 +12,8 @@ import reactor.core.publisher.Mono;
 
 public interface OrdonnancesUseCase {
 
-    record OrdonnanceDetaillee(Ordonnance ordonnance, String patientNom, String pharmacieNom) {
+    /** {@code prescriptionId} : transcription de l'ordonnance (PAP-03), ou {@code null}. */
+    record OrdonnanceDetaillee(Ordonnance ordonnance, String patientNom, String pharmacieNom, UUID prescriptionId) {
     }
 
     /**
@@ -29,6 +31,9 @@ public interface OrdonnancesUseCase {
 
     Mono<OrdonnanceDetaillee> changerStatut(Long id, Utilisateur user, StatutOrdonnance statut, String commentaire);
 
-    /** PAP-02 : vérification par la pharmacie destinataire (motif requis si non conforme). */
+    /**
+     * PAP-02 : vérification par la pharmacie destinataire (motif requis si non conforme). Refusée
+     * une fois l'ordonnance transcrite (PAP-03) : la transcription repose sur ce résultat.
+     */
     Mono<OrdonnanceDetaillee> verifier(Long id, Utilisateur user, ResultatVerification resultat, String motif);
 }

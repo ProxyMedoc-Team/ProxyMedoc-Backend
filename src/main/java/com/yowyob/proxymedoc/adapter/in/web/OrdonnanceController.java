@@ -5,6 +5,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -13,19 +14,23 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.Size;
 import com.yowyob.proxymedoc.adapter.in.web.security.UtilisateurCourant;
+import com.yowyob.proxymedoc.adapter.in.web.PrescriptionController.LigneRequest;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase;
+import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase;
 import com.yowyob.proxymedoc.domain.model.ResultatVerification;
 import com.yowyob.proxymedoc.domain.model.StatutOrdonnance;
 import reactor.core.publisher.Mono;
 
 /**
- * Ordonnances papier (bloc 3, PAP-01 et PAP-02). Nouvelles routes : {@code /api/ordonnances-papier}.
+ * Ordonnances papier (bloc 3, PAP-01 à PAP-03). Nouvelles routes : {@code /api/ordonnances-papier}.
  * Les anciennes routes {@code /api/ordonnances} restent servies tant que le frontend n'est pas passé
  * aux nouvelles.
  */
@@ -34,10 +39,13 @@ import reactor.core.publisher.Mono;
 public class OrdonnanceController {
 
     private final OrdonnancesUseCase ordonnances;
+    private final PrescriptionsUseCase prescriptions;
     private final UtilisateurCourant courant;
 
-    public OrdonnanceController(OrdonnancesUseCase ordonnances, UtilisateurCourant courant) {
+    public OrdonnanceController(OrdonnancesUseCase ordonnances, PrescriptionsUseCase prescriptions,
+                                UtilisateurCourant courant) {
         this.ordonnances = ordonnances;
+        this.prescriptions = prescriptions;
         this.courant = courant;
     }
 
@@ -98,6 +106,23 @@ public class OrdonnanceController {
         return courant.requis()
                 .flatMap(u -> ordonnances.verifier(id, u, resultat, r.motif()))
                 .map(Payloads::ordonnance);
+    }
+
+    public record TranscriptionRequest(
+            @NotEmpty(message = "La transcription doit contenir au moins une ligne") List<@Valid LigneRequest> lignes) {
+    }
+
+    /**
+     * PAP-03 : l'officine destinataire saisit les lignes d'une ordonnance vérifiée conforme. La
+     * réponse est la prescription numérisée (origine NUMERISEE), émise et déjà transmise à l'officine.
+     */
+    @PostMapping("/{id}/transcription")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Mono<Map<String, Object>> transcrire(@PathVariable Long id, @Valid @RequestBody TranscriptionRequest r) {
+        List<PrescriptionsUseCase.LigneDemandee> lignes = r.lignes().stream().map(LigneRequest::versDemande).toList();
+        return courant.requis()
+                .flatMap(u -> prescriptions.transcrire(id, u, lignes))
+                .map(Payloads::prescription);
     }
 
     /** {"statut": "VALIDEE|REFUSEE|PRETE|ANNULEE", "motif": "commentaire de la pharmacie"}. */

@@ -2,20 +2,25 @@ package com.yowyob.proxymedoc.application.service;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase;
 import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.PrescriptionRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort.FichierStocke;
 import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
+import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
+import com.yowyob.proxymedoc.domain.model.Prescription;
 import com.yowyob.proxymedoc.domain.model.ResultatVerification;
 import com.yowyob.proxymedoc.domain.service.Empreinte;
 import com.yowyob.proxymedoc.domain.model.Role;
@@ -35,15 +40,17 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     private final UtilisateurRepositoryPort utilisateurs;
     private final StockageFichiersPort fichiers;
     private final Notificateur notificateur;
+    private final PrescriptionRepositoryPort transcriptions;
 
     public OrdonnanceService(OrdonnanceRepositoryPort ordonnances, PharmacieRepositoryPort pharmacies,
                              UtilisateurRepositoryPort utilisateurs, StockageFichiersPort fichiers,
-                             Notificateur notificateur) {
+                             Notificateur notificateur, PrescriptionRepositoryPort transcriptions) {
         this.ordonnances = ordonnances;
         this.pharmacies = pharmacies;
         this.utilisateurs = utilisateurs;
         this.fichiers = fichiers;
         this.notificateur = notificateur;
+        this.transcriptions = transcriptions;
     }
 
     @Override
@@ -69,7 +76,7 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                                             url, empreinte, doublon))))
                             .flatMap(saved -> notificateur.notifierPharmacie(pharmacieId, TypeNotification.ORDONNANCE,
                                             "Nouvelle ordonnance papier n°" + saved.getId() + " reçue")
-                                    .thenReturn(new OrdonnanceDetaillee(saved, patient.nomAffiche(), pharmacie.getNom())));
+                                    .thenReturn(new OrdonnanceDetaillee(saved, patient.nomAffiche(), pharmacie.getNom(), null)));
                 });
     }
 
@@ -115,10 +122,14 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     @Transactional
     public Mono<OrdonnanceDetaillee> verifier(Long id, Utilisateur user, ResultatVerification resultat, String motif) {
         return trouverVisible(id, user)
-                .flatMap(o -> {
+                .flatMap(o -> transcriptions.findByOrdonnancePapierId(id).hasElement().flatMap(transcrite -> {
+                    if (transcrite) {
+                        return Mono.error(new TransitionInterditeException(
+                                "Cette ordonnance a déjà été transcrite : sa vérification ne peut plus changer"));
+                    }
                     o.verifier(user, resultat, motif, LocalDateTime.now());
                     return ordonnances.save(o);
-                })
+                }))
                 .flatMap(saved -> detailler(List.of(saved)).single());
     }
 
@@ -152,8 +163,13 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                         pharmacies.findAllById(liste.stream().map(Ordonnance::getPharmacieId).filter(Objects::nonNull).distinct().toList())
                                 .collectMap(Pharmacie::getId, Pharmacie::getNom),
                         utilisateurs.findAllById(liste.stream().map(Ordonnance::getPatientId).filter(Objects::nonNull).distinct().toList())
-                                .collectMap(Utilisateur::getId, Utilisateur::nomAffiche))
-                .flatMapMany(noms -> Flux.fromIterable(liste).map(o -> new OrdonnanceDetaillee(o,
-                        noms.getT2().get(o.getPatientId()), noms.getT1().get(o.getPharmacieId()))));
+                                .collectMap(Utilisateur::getId, Utilisateur::nomAffiche),
+                        transcriptions.findByOrdonnancePapierIds(liste.stream().map(Ordonnance::getId).toList())
+                                .collectMap(Prescription::getOrdonnancePapierId, Prescription::getId))
+                .flatMapMany(t -> {
+                    Map<Long, UUID> transcrites = t.getT3();
+                    return Flux.fromIterable(liste).map(o -> new OrdonnanceDetaillee(o,
+                            t.getT2().get(o.getPatientId()), t.getT1().get(o.getPharmacieId()), transcrites.get(o.getId())));
+                });
     }
 }

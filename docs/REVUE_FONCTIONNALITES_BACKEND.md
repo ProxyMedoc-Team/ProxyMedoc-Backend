@@ -104,6 +104,12 @@ En pratique, les lots B, C et D ne peuvent donc pas avancer chacun de leur côt�
 | TEC-04 : métriques pour l'admin (§2) | Retirées | ✅ Corrigé : `/actuator/metrics` réservé au rôle ADMIN |
 | RES-04 : `POST /api/reservations/{id}/delivrer` | Retrait provisoire par `PATCH /api/reservations/{id}/statut` avec `RETIREE` | ⏳ Relève du bloc 4 |
 
+**Bloc 3 complet** : le P1 est sur `feature/bloc-3-ordonnances`. Le P2 est sur `feature/bloc-3-p2` :
+- **ORD-05** : correction d'une ordonnance émise par une nouvelle version liée ; l'ancienne passe à `REMPLACEE`.
+- **PAP-03** : transcription d'une ordonnance papier vérifiée en ordonnance `NUMERISEE`, servie par la même interface d'engagement que le bloc 4.
+
+Le bloc 3 n'a pas de P3.
+
 ---
 
 ## 5. Calendrier

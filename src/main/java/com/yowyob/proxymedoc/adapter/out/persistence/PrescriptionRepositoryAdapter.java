@@ -52,6 +52,18 @@ class PrescriptionRepositoryAdapter implements PrescriptionRepositoryPort {
     }
 
     @Override
+    public Mono<Prescription> findByOrdonnancePapierId(Long ordonnancePapierId) {
+        return prescriptions.findByOrdonnancePapierId(ordonnancePapierId).cast(Prescription.class);
+    }
+
+    @Override
+    public Flux<Prescription> findByOrdonnancePapierIds(Iterable<Long> ordonnancePapierIds) {
+        List<Long> ids = new ArrayList<>();
+        ordonnancePapierIds.forEach(ids::add);
+        return ids.isEmpty() ? Flux.empty() : prescriptions.findByOrdonnancePapierIdIn(ids).cast(Prescription.class);
+    }
+
+    @Override
     public Mono<Prescription> save(Prescription prescription) {
         return prescriptions.save(Entites.versEntite(prescription, PrescriptionEntity.class, PrescriptionEntity::new))
                 .cast(Prescription.class);

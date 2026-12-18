@@ -15,8 +15,12 @@ import com.yowyob.proxymedoc.domain.service.Empreinte;
  * <pre>
  *   BROUILLON ──émettre (médecin habilité)──► EMISE ──(calculé)──► PARTIELLEMENT / TOTALEMENT DÉLIVRÉE
  *       │                                       ├──annuler le reliquat (médecin)──► ANNULEE
- *   supprimer                                   └──date dépassée (tâche planifiée)──► EXPIREE
+ *   supprimer                                   ├──corriger, avant toute délivrance (médecin)──► REMPLACEE
+ *                                               └──date dépassée (tâche planifiée)──► EXPIREE
  * </pre>
+ * Une prescription d'origine {@link OrigineOrdonnance#NUMERISEE} est la transcription, par
+ * l'officine, d'une ordonnance papier vérifiée (PAP-03) : elle naît EMISE, sans médecin ni
+ * signature, et ne sert qu'à réserver et à délivrer.
  * Une prescription émise n'est plus jamais modifiée (invariant I8) : son empreinte SHA-256 le
  * permet de le vérifier. L'identifiant est un UUID (non devinable) ; le code {@code ORD-AAAA-NNNNNN}
  * sert seulement à l'affichage et ne donne aucun droit.
@@ -26,6 +30,7 @@ public class Prescription {
     public static final int EXPIRATION_PAR_DEFAUT_JOURS = 90;
     public static final int EXPIRATION_MAX_JOURS = 365;
     public static final String MENTION_SIGNATURE = "Signature technique, sans valeur légale";
+    public static final String MENTION_NUMERISEE = "Transcription d'une ordonnance papier, non signée";
 
     private UUID id;
     private String code;
@@ -37,6 +42,15 @@ public class Prescription {
     private LocalDate dateExpiration;
     private String empreinte;
     private String motifAnnulation;
+    private OrigineOrdonnance origine;
+    /** ORD-05 : version précédente que celle-ci corrige. */
+    private UUID remplaceId;
+    /** ORD-05 : version qui corrige celle-ci (statut REMPLACEE). */
+    private UUID remplaceeParId;
+    /** PAP-03 : ordonnance papier transcrite. */
+    private Long ordonnancePapierId;
+    /** PAP-03 : utilisateur de l'officine qui a saisi la transcription. */
+    private Long transcripteurId;
     private Long version;
 
     /** ORD-01 : brouillon vide, modifiable par son seul auteur. */
@@ -52,12 +66,55 @@ public class Prescription {
         p.medecinId = medecin.getId();
         p.patientId = patient.getId();
         p.statut = StatutPrescription.BROUILLON;
+        p.origine = OrigineOrdonnance.ELECTRONIQUE;
         p.dateCreation = maintenant;
         return p;
     }
 
+    /**
+     * PAP-03 : transcription d'une ordonnance papier par l'officine destinataire, une fois
+     * l'ordonnance vérifiée conforme (PAP-02). Elle est émise d'emblée, sans médecin ni empreinte.
+     *
+     * @param numero numéro séquentiel unique, fourni par la base (code {@code NUM-AAAA-NNNNNN})
+     */
+    public static Prescription transcrire(Ordonnance papier, Utilisateur titulaire, long numero,
+                                          LocalDateTime maintenant) {
+        verifierTranscriptible(papier, titulaire);
+        Prescription p = new Prescription();
+        p.id = UUID.randomUUID();
+        p.origine = OrigineOrdonnance.NUMERISEE;
+        p.ordonnancePapierId = papier.getId();
+        p.transcripteurId = titulaire.getId();
+        p.patientId = papier.getPatientId();
+        p.statut = StatutPrescription.EMISE;
+        p.dateCreation = maintenant;
+        p.dateEmission = maintenant;
+        p.dateExpiration = maintenant.toLocalDate().plusDays(EXPIRATION_PAR_DEFAUT_JOURS);
+        p.code = String.format("NUM-%d-%06d", maintenant.getYear(), numero);
+        return p;
+    }
+
+    /** Contrôles de {@link #transcrire}, sans rien créer : permet de refuser avant de consommer un numéro. */
+    public static void verifierTranscriptible(Ordonnance papier, Utilisateur titulaire) {
+        if (papier == null || !papier.estDeLaPharmacieDe(titulaire)) {
+            throw new AccesRefuseException("Seule l'officine destinataire peut transcrire cette ordonnance");
+        }
+        if (papier.getStatut() == StatutOrdonnance.ANNULEE || papier.getStatut() == StatutOrdonnance.REFUSEE) {
+            throw new TransitionInterditeException("Une ordonnance " + papier.getStatut()
+                    + " ne peut pas être transcrite");
+        }
+        if (papier.getResultatVerification() != ResultatVerification.CONFORME) {
+            throw new TransitionInterditeException(
+                    "L'ordonnance papier doit d'abord être vérifiée conforme avant d'être transcrite");
+        }
+    }
+
+    public boolean estNumerisee() {
+        return origine == OrigineOrdonnance.NUMERISEE;
+    }
+
     public boolean estDuMedecin(Utilisateur user) {
-        return user != null && user.estMedecin() && Objects.equals(medecinId, user.getId());
+        return user != null && user.estMedecin() && medecinId != null && Objects.equals(medecinId, user.getId());
     }
 
     public boolean estDuPatient(Utilisateur user) {
@@ -142,6 +199,10 @@ public class Prescription {
 
     /** ORD-04 : annule le reliquat. Refusé si tout a déjà été délivré (rien à annuler). */
     public void annuler(Utilisateur medecin, String motif, List<LignePrescription> lignes) {
+        if (estNumerisee()) {
+            throw new TransitionInterditeException("Une ordonnance numérisée n'a pas de prescripteur : "
+                    + "elle ne peut pas être annulée par cette voie");
+        }
         if (!estDuMedecin(medecin)) {
             throw new AccesRefuseException("Seul le médecin auteur peut annuler cette ordonnance");
         }
@@ -156,6 +217,47 @@ public class Prescription {
         }
         statut = StatutPrescription.ANNULEE;
         motifAnnulation = motif.trim();
+    }
+
+    /**
+     * ORD-05 : corrige une ordonnance émise. Elle passe à REMPLACEE et un nouveau brouillon, lié,
+     * reprend le même patient ; le médecin y recopie les lignes, les corrige puis l'émet. Refusé dès
+     * qu'une quantité a été délivrée, ou tant qu'une réservation en bloque une partie.
+     *
+     * @return le nouveau brouillon (sans lignes : le service les recopie)
+     */
+    public Prescription remplacer(Utilisateur medecin, List<LignePrescription> lignes, LocalDateTime maintenant) {
+        if (estNumerisee()) {
+            throw new TransitionInterditeException("Une ordonnance numérisée ne peut pas être corrigée par un médecin");
+        }
+        if (!estDuMedecin(medecin)) {
+            throw new AccesRefuseException("Seul le médecin auteur peut corriger cette ordonnance");
+        }
+        if (statut != StatutPrescription.EMISE) {
+            throw new TransitionInterditeException("Une ordonnance " + statut + " ne peut pas être corrigée");
+        }
+        if (!estActive(maintenant.toLocalDate())) {
+            throw new TransitionInterditeException("Une ordonnance expirée ne peut pas être corrigée");
+        }
+        if (lignes != null && lignes.stream().anyMatch(l -> l.delivree() > 0)) {
+            throw new TransitionInterditeException(
+                    "Une partie de l'ordonnance a déjà été délivrée : elle ne peut plus être corrigée, annulez le reliquat");
+        }
+        if (lignes != null && lignes.stream().anyMatch(l -> l.engagee() > 0)) {
+            throw new TransitionInterditeException(
+                    "Une réservation en cours bloque des quantités : elle doit être annulée avant la correction");
+        }
+        Prescription nouvelle = new Prescription();
+        nouvelle.id = UUID.randomUUID();
+        nouvelle.medecinId = medecinId;
+        nouvelle.patientId = patientId;
+        nouvelle.statut = StatutPrescription.BROUILLON;
+        nouvelle.origine = OrigineOrdonnance.ELECTRONIQUE;
+        nouvelle.dateCreation = maintenant;
+        nouvelle.remplaceId = id;
+        statut = StatutPrescription.REMPLACEE;
+        remplaceeParId = nouvelle.id;
+        return nouvelle;
     }
 
     /** ORD-06 : vrai (et passe en EXPIREE) si la prescription émise a dépassé sa date. */
@@ -173,6 +275,7 @@ public class Prescription {
             case BROUILLON -> EtatPrescription.BROUILLON;
             case ANNULEE -> EtatPrescription.ANNULEE;
             case EXPIREE -> EtatPrescription.EXPIREE;
+            case REMPLACEE -> EtatPrescription.REMPLACEE;
             case EMISE -> {
                 if (lignes == null || lignes.isEmpty() || lignes.stream().allMatch(l -> l.delivree() == 0)) {
                     yield EtatPrescription.EMISE;
@@ -290,6 +393,54 @@ public class Prescription {
 
     public void setMotifAnnulation(String motifAnnulation) {
         this.motifAnnulation = motifAnnulation;
+    }
+
+    /** Mention légale affichée avec l'ordonnance, selon son origine (vide pour un brouillon). */
+    public String mention() {
+        if (estBrouillon()) {
+            return null;
+        }
+        return estNumerisee() ? MENTION_NUMERISEE : MENTION_SIGNATURE;
+    }
+
+    public OrigineOrdonnance getOrigine() {
+        return origine;
+    }
+
+    public void setOrigine(OrigineOrdonnance origine) {
+        this.origine = origine;
+    }
+
+    public UUID getRemplaceId() {
+        return remplaceId;
+    }
+
+    public void setRemplaceId(UUID remplaceId) {
+        this.remplaceId = remplaceId;
+    }
+
+    public UUID getRemplaceeParId() {
+        return remplaceeParId;
+    }
+
+    public void setRemplaceeParId(UUID remplaceeParId) {
+        this.remplaceeParId = remplaceeParId;
+    }
+
+    public Long getOrdonnancePapierId() {
+        return ordonnancePapierId;
+    }
+
+    public void setOrdonnancePapierId(Long ordonnancePapierId) {
+        this.ordonnancePapierId = ordonnancePapierId;
+    }
+
+    public Long getTranscripteurId() {
+        return transcripteurId;
+    }
+
+    public void setTranscripteurId(Long transcripteurId) {
+        this.transcripteurId = transcripteurId;
     }
 
     public Long getVersion() {

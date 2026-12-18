@@ -3,6 +3,7 @@ package com.yowyob.proxymedoc.adapter.out.persistence;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.medecin;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.patient;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.pharmacie;
+import static com.yowyob.proxymedoc.domain.model.Fixtures.pharmacien;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.produit;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,6 +34,8 @@ import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Partage;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Prescription;
+import com.yowyob.proxymedoc.domain.model.ResultatVerification;
+import com.yowyob.proxymedoc.domain.model.StatutPrescription;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
 import reactor.core.publisher.Mono;
@@ -205,5 +208,64 @@ class OrdonnancesPostgresTest {
         assertThat(ordonnances.existsByEmpreinte(empreinte).block()).isFalse();
         ordonnances.save(Ordonnance.envoyer(client.getId(), officineA.getId(), "/x.pdf", empreinte, false)).block();
         assertThat(ordonnances.existsByEmpreinte(empreinte).block()).isTrue();
+    }
+
+    // ------------------------------------------------------------------ bloc 3 P2
+
+    @Test
+    void laCorrectionChaineLesDeuxVersionsEnBase() {
+        Prescription ancienne = Prescription.creer(docteur, client, LocalDateTime.now());
+        emiseAvecUneLigne(ancienne, 2);
+        Prescription relue = prescriptions.findById(ancienne.getId()).block();
+        List<LignePrescription> lignes = prescriptions.findLignes(ancienne.getId()).collectList().block();
+
+        Prescription nouvelle = relue.remplacer(docteur, lignes, LocalDateTime.now());
+        prescriptions.save(nouvelle).block();
+        prescriptions.remplacerLignes(nouvelle.getId(), lignes.stream().map(l -> l.copierPour(nouvelle.getId())).toList())
+                .collectList().block();
+        prescriptions.save(relue).block();
+
+        Prescription remplacee = prescriptions.findById(ancienne.getId()).block();
+        assertThat(remplacee.getStatut()).isEqualTo(StatutPrescription.REMPLACEE);
+        assertThat(remplacee.getRemplaceeParId()).isEqualTo(nouvelle.getId());
+        assertThat(prescriptions.findById(nouvelle.getId()).block().getRemplaceId()).isEqualTo(ancienne.getId());
+        assertThat(ligne(nouvelle.getId()).prescrite()).isEqualTo(2);
+        // Une version ne peut être corrigée qu'une fois : remplace_id est unique.
+        Prescription doublon = Prescription.creer(docteur, client, LocalDateTime.now());
+        doublon.setRemplaceId(ancienne.getId());
+        assertThatThrownBy(() -> prescriptions.save(doublon).block()).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void uneOrdonnanceNumeriseeSEnregistreSansMedecinEtSeSertCommeLesAutres() {
+        Utilisateur titulaire = utilisateur(pharmacien(0, officineA.getId()));
+        Ordonnance papier = ordonnances.save(Ordonnance.envoyer(client.getId(), officineA.getId(), "/x.pdf", "e", false)).block();
+        papier.verifier(titulaire, ResultatVerification.CONFORME, null, LocalDateTime.now());
+        ordonnances.save(papier).block();
+
+        Prescription p = Prescription.transcrire(papier, titulaire, prescriptions.prochainNumero().block(), LocalDateTime.now());
+        prescriptions.save(p).block();
+        LignePrescription l = LignePrescription.creer(p.getId(), 1, produit(5, "Amoxicilline"), "1 cp", null, 2, "boîte");
+        Long ligneId = prescriptions.remplacerLignes(p.getId(), List.of(l)).blockFirst().getId();
+
+        Prescription relue = prescriptions.findByOrdonnancePapierId(papier.getId()).block();
+        assertThat(relue.getId()).isEqualTo(p.getId());
+        assertThat(relue.getMedecinId()).isNull();
+        assertThat(relue.estNumerisee()).isTrue();
+        assertThat(prescriptions.findByOrdonnancePapierIds(List.of(papier.getId())).collectList().block()).hasSize(1);
+        assertThat(engagements.engager(ligneId, officineA.getId(), 2).block()).isTrue();
+        assertThat(engagements.engager(ligneId, officineA.getId(), 1).block()).isFalse();
+
+        // Une ordonnance papier n'est transcrite qu'une fois.
+        Prescription seconde = Prescription.transcrire(papier, titulaire, prescriptions.prochainNumero().block(),
+                LocalDateTime.now());
+        assertThatThrownBy(() -> prescriptions.save(seconde).block()).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void uneOrdonnanceElectroniqueSansMedecinEstRejeteeParLaBase() {
+        Prescription p = Prescription.creer(docteur, client, LocalDateTime.now());
+        p.setMedecinId(null);
+        assertThatThrownBy(() -> prescriptions.save(p).block()).isInstanceOf(DataIntegrityViolationException.class);
     }
 }

@@ -10,5 +10,7 @@ public enum StatutPrescription {
     /** Reliquat annulé par le prescripteur ; les délivrances déjà faites restent. */
     ANNULEE,
     /** Date d'expiration dépassée (tâche planifiée). */
-    EXPIREE
+    EXPIREE,
+    /** Corrigée par le prescripteur (ORD-05) : une nouvelle version liée la remplace. */
+    REMPLACEE
 }

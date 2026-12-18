@@ -5,3 +5,5 @@ databaseChangeLog:
       file: db/changelog/002-stock-bloque-et-verrous.sql
   - include:
       file: db/changelog/003-bloc3-ordonnances.sql
+  - include:
+      file: db/changelog/004-bloc3-p2.sql

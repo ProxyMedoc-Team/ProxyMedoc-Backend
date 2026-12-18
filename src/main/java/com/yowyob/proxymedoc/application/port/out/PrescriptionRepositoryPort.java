@@ -19,10 +19,13 @@ public interface PrescriptionRepositoryPort {
     Flux<Prescription> findByPatientId(Long patientId);
     /** Prescriptions émises dont la date d'expiration est strictement antérieure à {@code date}. */
     Flux<Prescription> findEmisesExpireesAvant(LocalDate date);
+    /** PAP-03 : transcription d'une ordonnance papier, si elle existe. */
+    Mono<Prescription> findByOrdonnancePapierId(Long ordonnancePapierId);
+    Flux<Prescription> findByOrdonnancePapierIds(Iterable<Long> ordonnancePapierIds);
     Mono<Prescription> save(Prescription prescription);
     Mono<Void> delete(Prescription prescription);
 
-    /** Numéro unique et croissant, pour le code d'affichage ORD-AAAA-NNNNNN. */
+    /** Numéro unique et croissant, pour les codes d'affichage ORD-AAAA-NNNNNN et NUM-AAAA-NNNNNN. */
     Mono<Long> prochainNumero();
 
     /** Lignes dans l'ordre de l'ordonnance. */

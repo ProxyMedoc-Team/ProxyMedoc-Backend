@@ -153,6 +153,38 @@ class SecurityRulesTest {
     }
 
     @Test
+    void seulLeMedecinCorrigeUneOrdonnance() {
+        java.util.UUID id = java.util.UUID.randomUUID();
+        en(patient).post().uri("/api/prescriptions/" + id + "/remplacer").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{}").exchange().expectStatus().isForbidden();
+        en(pharmacien).post().uri("/api/prescriptions/" + id + "/remplacer").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{}").exchange().expectStatus().isForbidden();
+
+        when(prescriptions.remplacer(eq(id), any(), eq(3L))).thenReturn(Mono.just(brouillon()));
+        en(medecin).post().uri("/api/prescriptions/" + id + "/remplacer").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"version\":3}").exchange().expectStatus().isCreated()
+                .expectBody().jsonPath("$.statut").isEqualTo("BROUILLON")
+                .jsonPath("$.origine").isEqualTo("ELECTRONIQUE");
+    }
+
+    @Test
+    void seuleLOfficineTranscritUneOrdonnancePapier() {
+        String corps = "{\"lignes\":[{\"referentielId\":5,\"posologie\":\"1 cp\",\"quantite\":2,\"unite\":\"boîte\"}]}";
+        for (String route : List.of("/api/ordonnances-papier/8/transcription", "/api/ordonnances/8/transcription")) {
+            en(patient).post().uri(route).contentType(MediaType.APPLICATION_JSON).bodyValue(corps)
+                    .exchange().expectStatus().isForbidden();
+            en(medecin).post().uri(route).contentType(MediaType.APPLICATION_JSON).bodyValue(corps)
+                    .exchange().expectStatus().isForbidden();
+        }
+        en(pharmacien).post().uri("/api/ordonnances-papier/8/transcription").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"lignes\":[]}").exchange().expectStatus().isBadRequest();
+
+        when(prescriptions.transcrire(eq(8L), any(), any())).thenReturn(Mono.just(brouillon()));
+        en(pharmacien).post().uri("/api/ordonnances-papier/8/transcription").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(corps).exchange().expectStatus().isCreated();
+    }
+
+    @Test
     void lesMetriquesSontReserveesALAdmin() {
         client.get().uri("/actuator/metrics").exchange().expectStatus().isUnauthorized();
         en(patient).get().uri("/actuator/metrics").exchange().expectStatus().isForbidden();

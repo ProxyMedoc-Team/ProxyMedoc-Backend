@@ -23,6 +23,7 @@ import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase;
 import com.yowyob.proxymedoc.application.port.out.EngagementRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.out.HabilitationPort;
+import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PartageRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PrescriptionRepositoryPort;
@@ -34,6 +35,8 @@ import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.EtatPrescription;
 import com.yowyob.proxymedoc.domain.model.LignePrescription;
+import com.yowyob.proxymedoc.domain.model.OrigineOrdonnance;
+import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Partage;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Prescription;
@@ -45,7 +48,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Bloc 3 — ordonnances numériques et partages. Dépend seulement des blocs placés avant lui
+ * Bloc 3 — ordonnances numériques, partages et transcription des ordonnances papier. Dépend seulement des blocs placés avant lui
  * (comptes et habilitations, référentiel, officines) ; il prévient le bloc Réservation par
  * l'événement {@link PrescriptionCloturee} et lui offre {@link PrescriptionsEngagementUseCase}.
  *
@@ -59,6 +62,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     static final int LIGNES_MAX = 20;
 
     private final PrescriptionRepositoryPort prescriptions;
+    private final OrdonnanceRepositoryPort ordonnancesPapier;
     private final PartageRepositoryPort partages;
     private final EngagementRepositoryPort engagements;
     private final UtilisateurRepositoryPort utilisateurs;
@@ -69,12 +73,14 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     private final Notificateur notificateur;
     private final TransactionalOperator transaction;
 
-    public PrescriptionService(PrescriptionRepositoryPort prescriptions, PartageRepositoryPort partages,
+    public PrescriptionService(PrescriptionRepositoryPort prescriptions, OrdonnanceRepositoryPort ordonnancesPapier,
+                               PartageRepositoryPort partages,
                                EngagementRepositoryPort engagements, UtilisateurRepositoryPort utilisateurs,
                                PharmacieRepositoryPort pharmacies, ReferentielPort referentiel,
                                HabilitationPort habilitations, EvenementsPort evenements, Notificateur notificateur,
                                TransactionalOperator transaction) {
         this.prescriptions = prescriptions;
+        this.ordonnancesPapier = ordonnancesPapier;
         this.partages = partages;
         this.engagements = engagements;
         this.utilisateurs = utilisateurs;
@@ -183,7 +189,8 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     // ------------------------------------------------------------------ ORD-03 : consultation
 
     @Override
-    public Mono<Page<PrescriptionDetaillee>> lister(Utilisateur user, EtatPrescription etat, Integer page, Integer taille) {
+    public Mono<Page<PrescriptionDetaillee>> lister(Utilisateur user, EtatPrescription etat, OrigineOrdonnance origine,
+                                                    Integer page, Integer taille) {
         LocalDate aujourdHui = LocalDate.now();
         Flux<Prescription> liste;
         if (user == null) {
@@ -202,7 +209,8 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
             // L'administrateur n'a jamais accès au contenu des ordonnances.
             liste = Flux.empty();
         }
-        return liste.collectList()
+        return liste.filter(p -> origine == null || p.getOrigine() == origine)
+                .collectList()
                 .flatMap(this::detaillerTous)
                 .map(details -> details.stream()
                         .filter(d -> etat == null || d.etat() == etat)
@@ -233,6 +241,80 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                 .flatMap(prescriptions::save)
                 .flatMap(saved -> cloturer(saved, "a été annulée par le prescripteur").thenReturn(saved))
                 .flatMap(this::detailler);
+    }
+
+    // ------------------------------------------------------------------ ORD-05 : correction
+
+    /**
+     * La nouvelle version est enregistrée avant l'ancienne : chacune référence l'autre (clés
+     * étrangères). Les lignes sont recopiées sans quantités engagées ni délivrées.
+     */
+    @Override
+    @Transactional
+    public Mono<PrescriptionDetaillee> remplacer(UUID id, Utilisateur medecin, Long version) {
+        return trouverDuMedecin(id, medecin)
+                .flatMap(ancienne -> {
+                    verifierVersion(ancienne, version);
+                    return prescriptions.findLignes(id).collectList().flatMap(lignes -> {
+                        Prescription nouvelle = ancienne.remplacer(medecin, lignes, LocalDateTime.now());
+                        List<LignePrescription> copies = lignes.stream()
+                                .map(l -> l.copierPour(nouvelle.getId()))
+                                .toList();
+                        return prescriptions.save(nouvelle)
+                                .flatMap(saved -> prescriptions.remplacerLignes(saved.getId(), copies).then()
+                                        .then(prescriptions.save(ancienne))
+                                        .flatMap(remplacee -> cloturer(remplacee, "a été corrigée par le prescripteur"))
+                                        .thenReturn(saved));
+                    });
+                })
+                .flatMap(this::detailler);
+    }
+
+    // ------------------------------------------------------------------ PAP-03 : transcription
+
+    @Override
+    @Transactional
+    public Mono<PrescriptionDetaillee> transcrire(Long ordonnancePapierId, Utilisateur titulaire,
+                                                  List<LigneDemandee> demandees) {
+        if (demandees == null || demandees.isEmpty()) {
+            return Mono.error(new IllegalArgumentException("La transcription doit contenir au moins une ligne"));
+        }
+        if (demandees.size() > LIGNES_MAX) {
+            return Mono.error(new IllegalArgumentException("Une ordonnance contient au plus " + LIGNES_MAX + " lignes"));
+        }
+        return ordonnancesPapier.findById(ordonnancePapierId)
+                .filter(papier -> papier.estVisiblePar(titulaire))
+                .switchIfEmpty(Mono.error(new IntrouvableException("Ordonnance introuvable")))
+                .flatMap(papier -> {
+                    Prescription.verifierTranscriptible(papier, titulaire);
+                    return prescriptions.findByOrdonnancePapierId(ordonnancePapierId).hasElement()
+                            .flatMap(dejaTranscrite -> {
+                                if (dejaTranscrite) {
+                                    return Mono.error(new TransitionInterditeException(
+                                            "Cette ordonnance papier a déjà été transcrite"));
+                                }
+                                // Les lignes sont validées avant de consommer un numéro de code.
+                                return Flux.range(0, demandees.size())
+                                        .concatMap(i -> construireLigne(null, i + 1, demandees.get(i)))
+                                        .collectList()
+                                        .zipWith(prescriptions.prochainNumero())
+                                        .flatMap(t -> enregistrerTranscription(papier, titulaire, t.getT2(), t.getT1()));
+                            });
+                })
+                .flatMap(this::detailler);
+    }
+
+    private Mono<Prescription> enregistrerTranscription(Ordonnance papier, Utilisateur titulaire, long numero,
+                                                        List<LignePrescription> lignes) {
+        Prescription p = Prescription.transcrire(papier, titulaire, numero, LocalDateTime.now());
+        lignes.forEach(l -> l.setPrescriptionId(p.getId()));
+        return prescriptions.save(p)
+                .flatMap(saved -> prescriptions.remplacerLignes(saved.getId(), lignes).then()
+                        // La transcription est d'emblée transmise à l'officine qui l'a saisie (PAR-01).
+                        .then(partages.save(Partage.ouvrir(saved.getId(), papier.getPharmacieId(), LocalDateTime.now())))
+                        .then(notificateur.notifier(saved.getPatientId(), TypeNotification.ORDONNANCE,
+                                "Votre ordonnance papier a été transcrite par l'officine (" + saved.getCode() + ")."))
+                        .thenReturn(saved));
     }
 
     /**
@@ -388,8 +470,10 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     private Mono<Void> cloturerDelivrance(UUID prescriptionId) {
         return prescriptions.findById(prescriptionId)
                 .flatMap(p -> terminerPartage(prescriptionId)
-                        .then(notificateur.notifier(p.getMedecinId(), TypeNotification.ORDONNANCE,
-                                "L'ordonnance " + p.getCode() + " a été entièrement délivrée.")));
+                        // Une ordonnance numérisée n'a pas de prescripteur à prévenir.
+                        .then(p.getMedecinId() == null ? Mono.<Void>empty()
+                                : notificateur.notifier(p.getMedecinId(), TypeNotification.ORDONNANCE,
+                                        "L'ordonnance " + p.getCode() + " a été entièrement délivrée.")));
     }
 
     /** Ligne d'une ordonnance active et partagée avec cette officine. */

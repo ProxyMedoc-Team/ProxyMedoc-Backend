@@ -24,10 +24,12 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.transaction.reactive.TransactionalOperator;
 import com.yowyob.proxymedoc.application.port.in.Page;
+import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase.LigneDemandee;
 import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase.PrescriptionDetaillee;
 import com.yowyob.proxymedoc.application.port.out.EngagementRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.out.HabilitationPort;
+import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PartageRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PrescriptionRepositoryPort;
@@ -39,6 +41,9 @@ import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.EtatPrescription;
 import com.yowyob.proxymedoc.domain.model.LignePrescription;
+import com.yowyob.proxymedoc.domain.model.Ordonnance;
+import com.yowyob.proxymedoc.domain.model.OrigineOrdonnance;
+import com.yowyob.proxymedoc.domain.model.ResultatVerification;
 import com.yowyob.proxymedoc.domain.model.Partage;
 import com.yowyob.proxymedoc.domain.model.Prescription;
 import com.yowyob.proxymedoc.domain.model.PrescriptionCloturee;
@@ -54,6 +59,7 @@ import reactor.test.StepVerifier;
 class PrescriptionServiceTest {
 
     private PrescriptionRepositoryPort prescriptions;
+    private OrdonnanceRepositoryPort ordonnancesPapier;
     private PartageRepositoryPort partages;
     private EngagementRepositoryPort engagements;
     private UtilisateurRepositoryPort utilisateurs;
@@ -71,6 +77,7 @@ class PrescriptionServiceTest {
     @BeforeEach
     void setUp() {
         prescriptions = mock(PrescriptionRepositoryPort.class);
+        ordonnancesPapier = mock(OrdonnanceRepositoryPort.class);
         partages = mock(PartageRepositoryPort.class);
         engagements = mock(EngagementRepositoryPort.class);
         utilisateurs = mock(UtilisateurRepositoryPort.class);
@@ -81,12 +88,16 @@ class PrescriptionServiceTest {
         notificateur = mock(Notificateur.class);
         TransactionalOperator transaction = mock(TransactionalOperator.class);
         when(transaction.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
-        service = new PrescriptionService(prescriptions, partages, engagements, utilisateurs, pharmacies, referentiel,
+        service = new PrescriptionService(prescriptions, ordonnancesPapier, partages, engagements, utilisateurs, pharmacies, referentiel,
                 habilitations, evenements, notificateur, transaction);
 
         when(prescriptions.findById(any(UUID.class))).thenReturn(Mono.empty());
         when(prescriptions.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
         when(prescriptions.findLignes(any(Iterable.class))).thenReturn(Flux.empty());
+        when(prescriptions.remplacerLignes(any(), any())).thenAnswer(inv -> Flux.fromIterable(inv.getArgument(1)));
+        when(prescriptions.findByOrdonnancePapierId(anyLong())).thenReturn(Mono.empty());
+        when(prescriptions.prochainNumero()).thenReturn(Mono.just(77L));
+        when(ordonnancesPapier.findById(anyLong())).thenReturn(Mono.empty());
         when(partages.findActifs(any())).thenReturn(Flux.empty());
         when(partages.findActif(any())).thenReturn(Mono.empty());
         when(partages.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
@@ -220,7 +231,7 @@ class PrescriptionServiceTest {
         Prescription e2 = emise();
         when(prescriptions.findByPatientId(1L)).thenReturn(Flux.just(b, e1, e2));
 
-        Page<PrescriptionDetaillee> page = service.lister(patient, null, 0, 1).block();
+        Page<PrescriptionDetaillee> page = service.lister(patient, null, null, 0, 1).block();
 
         assertThat(page.total()).isEqualTo(2);
         assertThat(page.contenu()).hasSize(1);
@@ -229,7 +240,7 @@ class PrescriptionServiceTest {
 
     @Test
     void lAdministrateurNeListeAucuneOrdonnance() {
-        assertThat(service.lister(admin(9), null, null, null).block().total()).isZero();
+        assertThat(service.lister(admin(9), null, null, null, null).block().total()).isZero();
     }
 
     // ------------------------------------------------------------------ ORD-04 et ORD-06
@@ -351,5 +362,133 @@ class PrescriptionServiceTest {
         partageVers(p, 10L);
         StepVerifier.create(service.engager(p.getId(), 999L, 10L, 1)).expectError(IntrouvableException.class).verify();
         StepVerifier.create(service.engager(UUID.randomUUID(), 100L, 10L, 1)).expectError(IntrouvableException.class).verify();
+    }
+
+    // ------------------------------------------------------------------ ORD-05 : correction
+
+    @Test
+    void laCorrectionRemplaceLAncienneEtRecopieSesLignesDansUnNouveauBrouillon() {
+        Prescription p = emise();
+        Partage partage = partageVers(p, 10L);
+
+        PrescriptionDetaillee d = service.remplacer(p.getId(), medecin, 3L).block();
+
+        Prescription nouvelle = d.prescription();
+        assertThat(nouvelle.getStatut()).isEqualTo(StatutPrescription.BROUILLON);
+        assertThat(nouvelle.getRemplaceId()).isEqualTo(p.getId());
+        assertThat(p.getStatut()).isEqualTo(StatutPrescription.REMPLACEE);
+        assertThat(p.getRemplaceeParId()).isEqualTo(nouvelle.getId());
+        assertThat(partage.getStatut()).isEqualTo(StatutPartage.TERMINE);
+
+        ArgumentCaptor<List<LignePrescription>> copies = ArgumentCaptor.forClass(List.class);
+        verify(prescriptions).remplacerLignes(eq(nouvelle.getId()), copies.capture());
+        assertThat(copies.getValue()).singleElement().satisfies(l -> {
+            assertThat(l.getPrescriptionId()).isEqualTo(nouvelle.getId());
+            assertThat(l.getDenomination()).isEqualTo("Amoxicilline");
+            assertThat(l.prescrite()).isEqualTo(2);
+            assertThat(l.engagee() + l.delivree()).isZero();
+        });
+        // La nouvelle version est enregistrée avant l'ancienne (clés étrangères croisées).
+        var ordre = org.mockito.Mockito.inOrder(prescriptions);
+        ordre.verify(prescriptions).save(argThat(x -> x.getId().equals(nouvelle.getId())));
+        ordre.verify(prescriptions).save(argThat(x -> x.getId().equals(p.getId())));
+        verify(evenements).publier(new PrescriptionCloturee(p.getId(), StatutPrescription.REMPLACEE, 10L));
+    }
+
+    @Test
+    void laCorrectionEstRefuseeApresUneDelivranceOuSurUneVersionPerimee() {
+        Prescription p = emise();
+        StepVerifier.create(service.remplacer(p.getId(), medecin, 1L)).expectError(ConflitVersionException.class).verify();
+
+        prescriptions.findLignes(p.getId()).blockFirst().setQuantiteDelivree(1);
+        StepVerifier.create(service.remplacer(p.getId(), medecin, 3L))
+                .expectErrorMatches(e -> e instanceof TransitionInterditeException && e.getMessage().contains("délivrée"))
+                .verify();
+        verify(evenements, never()).publier(any());
+    }
+
+    @Test
+    void unAutreMedecinNeVoitPasLOrdonnanceACorriger() {
+        Prescription p = emise();
+        StepVerifier.create(service.remplacer(p.getId(), medecin(8), null)).expectError(IntrouvableException.class).verify();
+    }
+
+    // ------------------------------------------------------------------ PAP-03 : transcription
+
+    private Ordonnance papier(ResultatVerification resultat) {
+        Ordonnance o = Ordonnance.envoyer(1L, 10L, "/uploads/x.pdf", "abc", false);
+        o.setId(8L);
+        if (resultat != null) {
+            o.verifier(officine10, resultat, resultat == ResultatVerification.NON_CONFORME ? "illisible" : null,
+                    LocalDateTime.now());
+        }
+        when(ordonnancesPapier.findById(8L)).thenReturn(Mono.just(o));
+        return o;
+    }
+
+    private final List<LigneDemandee> uneLigne = List.of(new LigneDemandee(5L, "1 cp matin et soir", "7 jours", 2, "boîte"));
+
+    @Test
+    void laTranscriptionCreeUneOrdonnanceNumeriseeDejaTransmiseALOfficine() {
+        papier(ResultatVerification.CONFORME);
+        when(referentiel.trouver(5L)).thenReturn(Mono.just(produit(5, "Amoxicilline")));
+
+        PrescriptionDetaillee d = service.transcrire(8L, officine10, uneLigne).block();
+
+        Prescription p = d.prescription();
+        assertThat(p.getOrigine()).isEqualTo(OrigineOrdonnance.NUMERISEE);
+        assertThat(p.getStatut()).isEqualTo(StatutPrescription.EMISE);
+        assertThat(p.getCode()).matches("NUM-\\d{4}-000077");
+        assertThat(p.getMedecinId()).isNull();
+        assertThat(p.getEmpreinte()).isNull();
+        assertThat(p.getPatientId()).isEqualTo(1L);
+        assertThat(p.getOrdonnancePapierId()).isEqualTo(8L);
+        assertThat(p.mention()).isEqualTo(Prescription.MENTION_NUMERISEE);
+        verify(partages).save(argThat(x -> x.getPharmacieId().equals(10L) && x.getPrescriptionId().equals(p.getId())
+                && x.getStatut() == StatutPartage.ACTIF));
+        verify(notificateur).notifier(eq(1L), eq(TypeNotification.ORDONNANCE), argThat(m -> !m.contains("Amoxicilline")));
+    }
+
+    @Test
+    void laTranscriptionExigeUneVerificationConformeEtNeSeFaitQuUneFois() {
+        papier(null);
+        StepVerifier.create(service.transcrire(8L, officine10, uneLigne))
+                .expectErrorMatches(e -> e instanceof TransitionInterditeException && e.getMessage().contains("conforme"))
+                .verify();
+
+        papier(ResultatVerification.NON_CONFORME);
+        StepVerifier.create(service.transcrire(8L, officine10, uneLigne)).expectError(TransitionInterditeException.class).verify();
+
+        papier(ResultatVerification.CONFORME);
+        when(prescriptions.findByOrdonnancePapierId(8L)).thenReturn(Mono.just(new Prescription()));
+        StepVerifier.create(service.transcrire(8L, officine10, uneLigne))
+                .expectErrorMatches(e -> e.getMessage().contains("déjà été transcrite"))
+                .verify();
+        verify(prescriptions, never()).prochainNumero();
+    }
+
+    @Test
+    void uneAutreOfficineNeVoitPasLOrdonnancePapier() {
+        papier(ResultatVerification.CONFORME);
+        StepVerifier.create(service.transcrire(8L, pharmacien(3, 11L), uneLigne)).expectError(IntrouvableException.class).verify();
+        StepVerifier.create(service.transcrire(8L, patient, uneLigne)).expectError(AccesRefuseException.class).verify();
+    }
+
+    @Test
+    void laDelivranceTotaleDUneOrdonnanceNumeriseeNePrevientAucunMedecin() {
+        Ordonnance o = papier(ResultatVerification.CONFORME);
+        Prescription p = Prescription.transcrire(o, officine10, 1, LocalDateTime.now());
+        List<LignePrescription> lignes = lignesDe(p, 2);
+        connaitre(p, lignes);
+        Partage partage = partageVers(p, 10L);
+        when(engagements.delivrer(100L, 10L, 2)).thenAnswer(inv -> {
+            lignes.get(0).setQuantiteDelivree(2);
+            return Mono.just(true);
+        });
+
+        service.delivrer(p.getId(), 100L, 10L, 2).block();
+
+        assertThat(partage.getStatut()).isEqualTo(StatutPartage.TERMINE);
+        verify(notificateur, never()).notifier(any(), any(), any());
     }
 }
