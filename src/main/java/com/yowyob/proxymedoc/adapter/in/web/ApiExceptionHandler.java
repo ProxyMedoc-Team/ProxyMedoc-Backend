@@ -16,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebInputException;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.ConflitVersionException;
+import com.yowyob.proxymedoc.domain.exception.EmailNonVerifieException;
 import com.yowyob.proxymedoc.domain.exception.FichierTropVolumineuxException;
 import com.yowyob.proxymedoc.domain.exception.IdentifiantsInvalidesException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
@@ -97,6 +98,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IdentifiantsInvalidesException.class)
     public Mono<ResponseEntity<Map<String, Object>>> identifiants(IdentifiantsInvalidesException e) {
         return reponse(HttpStatus.UNAUTHORIZED, "IDENTIFIANTS_INVALIDES", e.getMessage(), null);
+    }
+
+    /** Le frontend reconnaît ce cas au code EMAIL_NON_VERIFIE (afficher « vérifiez votre email »). */
+    @ExceptionHandler(EmailNonVerifieException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> emailNonVerifie(EmailNonVerifieException e) {
+        return reponse(HttpStatus.FORBIDDEN, "EMAIL_NON_VERIFIE", e.getMessage(), null);
     }
 
     @ExceptionHandler(AccesRefuseException.class)

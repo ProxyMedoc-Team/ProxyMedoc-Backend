@@ -92,10 +92,11 @@ class PersistancePostgresTest {
         amoxicilline = medicaments.save(m).block();
     }
 
+    /** Bloc 2 : les quantités ne s'écrivent jamais par save, seulement par un mouvement. */
     private Stock stockDe(int quantite) {
-        Stock s = Stock.nouveau(amoxicilline.getId(), officine.getId());
-        s.setQuantiteDisponible(quantite);
-        return stocks.save(s).block();
+        Stock s = stocks.save(Stock.nouveau(amoxicilline.getId(), officine.getId())).block();
+        stocks.appliquerMouvement(s.getId(), quantite, null).block();
+        return relire();
     }
 
     private Stock relire() {
@@ -108,8 +109,10 @@ class PersistancePostgresTest {
 
         Stock stock = stockDe(4);
         assertThat(stock.getId()).isNotNull();
-        stock.mettreAJour(6, null, null);
-        assertThat(stocks.save(stock).block().quantite()).isEqualTo(6);
+        stock.modifierOffre(500L, null, null, null);
+        assertThat(stocks.save(stock).block().getPrixUnitaire()).isEqualTo(500);
+        assertThat(stocks.appliquerMouvement(stock.getId(), null, 6).block().physiqueApres()).isEqualTo(6);
+        assertThat(relire().quantite()).isEqualTo(6);
 
         Reservation r = reservations.save(Reservation.creer(client.getId(), amoxicilline, officine.getId(), 6, 2, null))
                 .block();
@@ -140,7 +143,7 @@ class PersistancePostgresTest {
 
         assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 2).block()).isTrue();
 
-        luParLePharmacien.mettreAJour(null, 900, null);
+        luParLePharmacien.modifierOffre(900L, null, null, null);
         assertThatThrownBy(() -> stocks.save(luParLePharmacien).block())
                 .isInstanceOf(OptimisticLockingFailureException.class);
         assertThat(relire().quantiteBloquee()).isEqualTo(2);
@@ -159,5 +162,46 @@ class PersistancePostgresTest {
         stocks.liberer(amoxicilline.getId(), officine.getId(), 1).block();
         assertThat(relire().disponible()).isEqualTo(3);
         assertThat(stocks.consommer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
+    }
+
+    @Test
+    void unSaveDeLOffreNEcraseNiLePhysiqueNiLeBloque() {
+        Stock stock = stockDe(5);
+        stock.setQuantiteDisponible(99);
+        stock.setQuantiteBloquee(42);
+        stock.modifierOffre(700L, null, null, null);
+        stocks.save(stock).block();
+        Stock relu = relire();
+        assertThat(relu.getPrixUnitaire()).isEqualTo(700);
+        assertThat(relu.quantite()).isEqualTo(5);
+        assertThat(relu.quantiteBloquee()).isZero();
+    }
+
+    @Test
+    void unInventaireNePeutPasDescendreSousLeStockReserve() {
+        Stock stock = stockDe(5);
+        assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 3).block()).isTrue();
+
+        assertThat(stocks.appliquerMouvement(stock.getId(), null, 2).blockOptional()).isEmpty();
+        assertThat(stocks.appliquerMouvement(stock.getId(), -3, null).blockOptional()).isEmpty();
+        assertThat(relire().quantite()).isEqualTo(5);
+
+        assertThat(stocks.appliquerMouvement(stock.getId(), null, 3).block().physiqueApres()).isEqualTo(3);
+        assertThat(relire().disponible()).isZero();
+    }
+
+    @Test
+    void uneOffreDesactiveeOuNonDelivrableNePeutPasEtreBloquee() {
+        Stock stock = stockDe(5);
+        stock.modifierOffre(null, null, false, null);
+        stocks.save(stock).block();
+        assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
+
+        Stock relu = relire();
+        relu.modifierOffre(null, null, true, null);
+        relu.desactiver();
+        stocks.save(relu).block();
+        assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
+        assertThat(relire().quantiteBloquee()).isZero();
     }
 }

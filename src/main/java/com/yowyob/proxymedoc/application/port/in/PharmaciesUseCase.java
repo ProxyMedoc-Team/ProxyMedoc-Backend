@@ -17,7 +17,11 @@ public interface PharmaciesUseCase {
     record LigneCatalogue(Medicament medicament, Stock stock) {
     }
 
-    record PharmacieDetaillee(Pharmacie pharmacie, List<LigneCatalogue> catalogue) {
+    /**
+     * complet = vue de l'officine elle-même (ou de l'admin) : toutes les offres, quantités exactes.
+     * Sinon vue publique : seulement les offres actives et publiées, sans le stock physique.
+     */
+    record PharmacieDetaillee(Pharmacie pharmacie, List<LigneCatalogue> catalogue, boolean complet) {
     }
 
     /** source = « ors » (tracé routier) ou « fallback » (ligne droite, distance et durée inconnues). */
@@ -32,7 +36,11 @@ public interface PharmaciesUseCase {
     /** 404 si la pharmacie n'existe pas ou n'est pas visible par cet utilisateur. */
     Mono<Pharmacie> trouverVisible(Long id, Utilisateur viewer);
 
+    /** Vue publique (offres visibles uniquement). */
     Mono<PharmacieDetaillee> detailler(Pharmacie pharmacie);
+
+    /** Vue de l'officine ou de l'admin : toutes les offres, quantités exactes. */
+    Mono<PharmacieDetaillee> detaillerComplet(Pharmacie pharmacie);
 
     /** Pharmacie du pharmacien connecté (404 sinon). */
     Mono<Pharmacie> maPharmacie(Utilisateur pharmacien);

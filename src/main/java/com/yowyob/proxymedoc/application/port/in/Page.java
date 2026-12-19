@@ -24,4 +24,14 @@ public record Page<T>(List<T> contenu, int page, int taille, long total) {
     public <R> Page<R> map(Function<T, R> transformation) {
         return new Page<>(contenu.stream().map(transformation).toList(), page, taille, total);
     }
+
+    /** Nombre total de pages. */
+    public int pages() {
+        return taille == 0 ? 0 : (int) ((total + taille - 1) / taille);
+    }
+
+    /** Même page, autre contenu (après enrichissement de chaque élément). */
+    public <R> Page<R> avec(List<R> autreContenu) {
+        return new Page<>(autreContenu, page, taille, total);
+    }
 }

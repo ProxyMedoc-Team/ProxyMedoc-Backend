@@ -21,4 +21,12 @@ public interface IdentiteKernelPort {
 
     /** Crée le compte Kernel puis renvoie ses jetons (connexion immédiate). */
     Mono<Jetons> inscription(NouveauCompte compte);
+
+    /**
+     * Email du compte connecté, lu auprès du service d'identité quand le jeton ne le porte pas (le
+     * jeton du Kernel n'a pas de champ email). Vide s'il est introuvable.
+     */
+    default Mono<String> emailDuCompte(String jeton) {
+        return Mono.empty();
+    }
 }

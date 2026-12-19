@@ -1,6 +1,8 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.MediaType;
@@ -16,6 +18,8 @@ import org.springframework.web.server.ServerWebExchange;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import com.yowyob.proxymedoc.adapter.in.web.security.UtilisateurCourant;
+import com.yowyob.proxymedoc.application.port.in.HorairesUseCase;
+import com.yowyob.proxymedoc.application.port.in.OffresUseCase;
 import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase;
 import com.yowyob.proxymedoc.application.port.in.RechercheOffresUseCase;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
@@ -31,8 +35,13 @@ public class PharmacieController {
     private final PharmaciesUseCase pharmacies;
     private final RechercheOffresUseCase recherche;
     private final UtilisateurCourant courant;
+    private final OffresUseCase offres;
+    private final HorairesUseCase horaires;
 
-    public PharmacieController(PharmaciesUseCase pharmacies, RechercheOffresUseCase recherche, UtilisateurCourant courant) {
+    public PharmacieController(PharmaciesUseCase pharmacies, RechercheOffresUseCase recherche, UtilisateurCourant courant,
+                               OffresUseCase offres, HorairesUseCase horaires) {
+        this.offres = offres;
+        this.horaires = horaires;
         this.pharmacies = pharmacies;
         this.recherche = recherche;
         this.courant = courant;
@@ -62,24 +71,28 @@ public class PharmacieController {
     public Mono<List<Map<String, Object>>> lister() {
         return courant.optionnel().flatMap(viewer -> {
             boolean admin = viewer.map(u -> u.estAdmin()).orElse(false);
-            return pharmacies.lister(viewer.orElse(null)).map(p -> Payloads.pharmacieDto(p, admin)).collectList();
+            return pharmacies.lister(viewer.orElse(null)).map(p -> Payloads.pharmacieDto(p, admin)).collectList()
+                    .flatMap(l -> avecEtats(l, "id"));
         });
     }
 
     @GetMapping("/validated")
     public Mono<List<Map<String, Object>>> validees() {
-        return pharmacies.lister(null).map(p -> Payloads.pharmacieDto(p, false)).collectList();
+        return pharmacies.lister(null).map(p -> Payloads.pharmacieDto(p, false)).collectList().flatMap(l -> avecEtats(l, "id"));
     }
 
     @GetMapping("/with-stocks")
     public Flux<Map<String, Object>> avecStocks() {
-        return pharmacies.validesDetaillees().map(Payloads::pharmacie);
+        return pharmacies.validesDetaillees().map(Payloads::pharmacie).collectList()
+                .flatMap(l -> avecEtats(l, "id"))
+                .flatMapMany(Flux::fromIterable);
     }
 
     @GetMapping("/{id}")
     public Mono<Map<String, Object>> une(@PathVariable Long id) {
         return courant.optionnel().flatMap(viewer -> pharmacies.trouverVisible(id, viewer.orElse(null))
-                .map(p -> Payloads.pharmacieDto(p, viewer.map(u -> u.estAdmin()).orElse(false))));
+                .map(p -> Payloads.pharmacieDto(p, viewer.map(u -> u.estAdmin()).orElse(false))))
+                .flatMap(m -> avecEtat(id, m));
     }
 
     /** Une pharmacie avec son catalogue (page produit du patient). */
@@ -88,7 +101,26 @@ public class PharmacieController {
         return courant.optionnel()
                 .flatMap(viewer -> pharmacies.trouverVisible(id, viewer.orElse(null)))
                 .flatMap(pharmacies::detailler)
-                .map(Payloads::pharmacie);
+                .map(Payloads::pharmacie)
+                .flatMap(m -> avecEtat(id, m));
+    }
+
+    /** PHA-04 : semaine, exceptions à venir, gardes validées à venir et état actuel. */
+    @GetMapping("/{id}/horaires")
+    public Mono<Map<String, Object>> horaires(@PathVariable Long id) {
+        return horaires.horairesPublics(id).map(Payloads::horaires);
+    }
+
+    /** PHA-03 : officines de garde (garde validée) ce jour-là ; date au format AAAA-MM-JJ, aujourd'hui par défaut. */
+    @GetMapping("/de-garde")
+    public Mono<List<Map<String, Object>>> deGarde(@RequestParam(required = false) LocalDate date) {
+        return horaires.deGarde(date).map(l -> l.stream().map(Payloads::garde).toList());
+    }
+
+    /** STK-04 : offres visibles d'une officine validée, avec un indicateur au lieu de la quantité. */
+    @GetMapping("/{id}/offres")
+    public Mono<List<Map<String, Object>>> offres(@PathVariable Long id) {
+        return offres.offresPubliques(id).map(l -> l.stream().map(Payloads::offrePublique).toList());
     }
 
     @GetMapping("/{id}/itineraire")
@@ -109,21 +141,24 @@ public class PharmacieController {
     @PatchMapping("/{id}/status")
     public Mono<Map<String, Object>> changerStatut(@PathVariable Long id, @Valid @RequestBody StatutRequest requete) {
         return pharmacies.changerStatut(id, requete.statut(), requete.motif())
-                .flatMap(pharmacies::detailler)
-                .map(d -> Payloads.succes("Statut mis à jour", "pharmacy", Payloads.pharmacie(d)));
+                .flatMap(pharmacies::detaillerComplet)
+                .flatMap(d -> avecEtat(d.pharmacie().getId(), Payloads.pharmacie(d)))
+                .map(m -> Payloads.succes("Statut mis à jour", "pharmacy", m));
     }
 
     @GetMapping("/me")
     public Mono<Map<String, Object>> maPharmacie() {
-        return courant.requis().flatMap(pharmacies::maPharmacie).flatMap(pharmacies::detailler).map(d -> Payloads.pharmacie(d, true));
+        return courant.requis().flatMap(pharmacies::maPharmacie).flatMap(pharmacies::detaillerComplet)
+                .flatMap(d -> avecEtat(d.pharmacie().getId(), Payloads.pharmacie(d)));
     }
 
     @PutMapping("/me")
     public Mono<Map<String, Object>> majInfos(@Valid @RequestBody InfosRequest infos) {
         return courant.requis()
                 .flatMap(u -> pharmacies.majInfos(u, infos.versDomaine()))
-                .flatMap(pharmacies::detailler)
-                .map(d -> Payloads.succes("Informations pharmacie mises à jour", "pharmacy", Payloads.pharmacie(d, true)));
+                .flatMap(pharmacies::detaillerComplet)
+                .flatMap(d -> avecEtat(d.pharmacie().getId(), Payloads.pharmacie(d)))
+                .map(m -> Payloads.succes("Informations pharmacie mises à jour", "pharmacy", m));
     }
 
     /** Multipart : photo1, photo2, photo3 remplacent leur emplacement ; supprimer=1,3 vide les emplacements. */
@@ -142,8 +177,9 @@ public class PharmacieController {
                     .flatMap(t -> courant.requis().flatMap(u -> pharmacies.majPhotos(u,
                             List.<FichierEnvoye>of(t.getT1(), t.getT2(), t.getT3()), supprimer)));
         })
-                .flatMap(pharmacies::detailler)
-                .map(d -> Payloads.succes("Photos mises à jour", "pharmacy", Payloads.pharmacie(d, true)));
+                .flatMap(pharmacies::detaillerComplet)
+                .flatMap(d -> avecEtat(d.pharmacie().getId(), Payloads.pharmacie(d)))
+                .map(m -> Payloads.succes("Photos mises à jour", "pharmacy", m));
     }
 
     /** Recherche patient multicritère : GET /api/pharmacies/search?q=paracetamol 500&lat=..&lon=.. */
@@ -153,6 +189,19 @@ public class PharmacieController {
                                                       @RequestParam(required = false) Double lon) {
         return courant.optionnel()
                 .flatMap(viewer -> recherche.rechercher(q, lat, lon, viewer.orElse(null)))
-                .map(Payloads::offres);
+                .map(Payloads::offres)
+                .flatMap(l -> avecEtats(l, "pharmacieId"));
+    }
+
+    private Mono<Map<String, Object>> avecEtat(Long pharmacieId, Map<String, Object> m) {
+        return horaires.etats(List.of(pharmacieId)).map(etats -> Payloads.avecEtat(m, etats.get(pharmacieId)));
+    }
+
+    /** PHA-04 : état de chaque officine (clé de son id dans chaque élément), calculé en une fois. */
+    private Mono<List<Map<String, Object>>> avecEtats(List<Map<String, Object>> liste, String cleId) {
+        Collection<Long> ids = liste.stream().map(m -> (Long) m.get(cleId)).toList();
+        return horaires.etats(ids).map(etats -> liste.stream()
+                .map(m -> Payloads.avecEtat(m, etats.get((Long) m.get(cleId))))
+                .toList());
     }
 }

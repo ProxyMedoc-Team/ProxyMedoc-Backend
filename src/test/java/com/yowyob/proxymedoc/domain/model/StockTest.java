@@ -7,45 +7,71 @@ import org.junit.jupiter.api.Test;
 
 class StockTest {
 
-    @Test
-    void leDisponibleTientCompteDuStockBloque() {
-        Stock stock = Fixtures.stock(1, 5L, 10L, 4, 1500);
-        stock.setQuantiteBloquee(3);
-
-        assertThat(stock.disponible()).isEqualTo(1);
-        assertThat(stock.estDisponible()).isTrue();
+    private static Stock stock(int physique, int bloque, int seuil) {
+        Stock s = Fixtures.stock(1, 5L, 10L, physique, 1000);
+        s.setQuantiteBloquee(bloque);
+        s.setSeuilAlerte(seuil);
+        return s;
     }
 
     @Test
-    void unStockEntierementBloqueNEstPlusDisponible() {
-        Stock stock = Fixtures.stock(1, 5L, 10L, 4, 1500);
-        stock.setQuantiteBloquee(4);
-
-        assertThat(stock.disponible()).isZero();
-        assertThat(stock.estDisponible()).isFalse();
-        assertThat(stock.estBloque()).isTrue();
+    void leDisponibleEstLePhysiqueMoinsLeBloque() {
+        Stock s = stock(10, 4, 0);
+        assertThat(s.physique()).isEqualTo(10);
+        assertThat(s.bloque()).isEqualTo(4);
+        assertThat(s.disponible()).isEqualTo(6);
+        assertThat(stock(3, 3, 0).disponible()).isZero();
     }
 
     @Test
-    void onNePeutPasDescendreLaQuantiteSousLeStockBloque() {
-        Stock stock = Fixtures.stock(1, 5L, 10L, 4, 1500);
-        stock.setQuantiteBloquee(3);
-
-        assertThatThrownBy(() -> stock.mettreAJour(2, null, null))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("déjà réservée");
+    void lIndicateurPublicNeDonneJamaisLaQuantite() {
+        assertThat(stock(20, 0, 5).indicateur()).isEqualTo(IndicateurStock.DISPONIBLE);
+        assertThat(stock(5, 0, 5).indicateur()).isEqualTo(IndicateurStock.STOCK_FAIBLE);
+        assertThat(stock(10, 8, 0).indicateur()).isEqualTo(IndicateurStock.STOCK_FAIBLE);
+        assertThat(stock(3, 0, 0).indicateur()).isEqualTo(IndicateurStock.DISPONIBLE);
+        assertThat(stock(4, 4, 0).indicateur()).isEqualTo(IndicateurStock.RUPTURE);
+        Stock nonDelivrable = stock(50, 0, 0);
+        nonDelivrable.modifierOffre(null, null, false, null);
+        assertThat(nonDelivrable.indicateur()).isEqualTo(IndicateurStock.NON_DELIVRABLE);
     }
 
     @Test
-    void lePublicNeVoitQuUnIndicateur() {
-        Stock stock = Fixtures.stock(1, 5L, 10L, 10, 1500);
-        stock.setSeuilAlerte(3);
-        assertThat(stock.indicateur()).isEqualTo(IndicateurStock.DISPONIBLE);
+    void uneOffreNonPublieeDesactiveeOuNonDelivrableNEstPasReservable() {
+        assertThat(stock(5, 0, 0).estDisponible()).isTrue();
+        Stock s = stock(5, 0, 0);
+        s.modifierOffre(null, false, null, null);
+        assertThat(s.estDisponible()).isFalse();
+        s = stock(5, 0, 0);
+        s.modifierOffre(null, null, false, null);
+        assertThat(s.estDisponible()).isFalse();
+        s = stock(5, 0, 0);
+        s.desactiver();
+        assertThat(s.estDisponible()).isFalse();
+        assertThat(s.estVisibleDuPublic()).isFalse();
+        s.reactiver();
+        assertThat(s.estDisponible()).isTrue();
+        assertThat(stock(5, 5, 0).estDisponible()).isFalse();
+    }
 
-        stock.setQuantiteBloquee(7);
-        assertThat(stock.indicateur()).as("disponible = seuil").isEqualTo(IndicateurStock.STOCK_FAIBLE);
+    @Test
+    void leSeuilNeSeFranchitQuUneFois() {
+        assertThat(Stock.seuilFranchi(6, 5, 5)).isTrue();
+        assertThat(Stock.seuilFranchi(8, 2, 5)).isTrue();
+        assertThat(Stock.seuilFranchi(5, 4, 5)).isFalse();
+        assertThat(Stock.seuilFranchi(10, 9, 5)).isFalse();
+        assertThat(Stock.seuilFranchi(10, 0, 0)).isFalse();
+    }
 
-        stock.setQuantiteBloquee(10);
-        assertThat(stock.indicateur()).isEqualTo(IndicateurStock.RUPTURE);
+    @Test
+    void lePrixEstEnFrancsEntiersEtBorne() {
+        Stock s = stock(1, 0, 0);
+        var avant = s.getPrixMaj();
+        s.modifierOffre(1500L, null, null, null);
+        assertThat(s.getPrixUnitaire()).isEqualTo(1500);
+        assertThat(s.getPrixMaj()).isAfterOrEqualTo(avant);
+        assertThat(Stock.arrondirPrix(1499.5)).isEqualTo(1500L);
+        assertThatThrownBy(() -> s.modifierOffre(-1L, null, null, null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> s.modifierOffre(null, null, null, -2)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> Stock.arrondirPrix(Double.NaN)).isInstanceOf(IllegalArgumentException.class);
     }
 }

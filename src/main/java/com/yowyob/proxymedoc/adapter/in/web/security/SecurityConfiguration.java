@@ -72,6 +72,9 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.DELETE, "/api/medicaments/*/stock").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.POST, "/api/medicaments", "/api/medicaments/with-files").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.PUT, "/api/medicaments/*").hasAnyRole(PHARMACIE, ADMIN)
+                        // --- Bloc 2 : espace officine (offres, stock, horaires, gardes) et recherche publique ---
+                        .pathMatchers("/api/officine", "/api/officine/**").hasRole(PHARMACIE)
+                        .pathMatchers(HttpMethod.GET, "/api/recherche").permitAll()
                         // --- Parcours patient ---
                         .pathMatchers(HttpMethod.POST, "/api/reservations", "/api/ordonnances", "/api/ordonnances-papier")
                         .hasRole(PATIENT)

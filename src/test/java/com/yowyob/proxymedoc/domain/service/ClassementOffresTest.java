@@ -2,6 +2,7 @@ package com.yowyob.proxymedoc.domain.service;
 
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
@@ -10,6 +11,7 @@ import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.service.ClassementOffres.Offre;
 import com.yowyob.proxymedoc.domain.service.ClassementOffres.OffreClassee;
+import com.yowyob.proxymedoc.domain.service.ClassementOffres.Tri;
 
 class ClassementOffresTest {
 
@@ -53,5 +55,28 @@ class ClassementOffresTest {
         assertThat(Geo.estAuCameroun(3.8667, 11.5167)).isTrue();
         assertThat(Geo.estAuCameroun(48.85, 2.35)).isFalse();
         assertThat(Geo.distanceKm(3.8667, 11.5167, 4.0511, 9.7679)).isBetween(190.0, 215.0);
+    }
+
+    @Test
+    void lesTrisSontStablesEtRespectentLeCritereDemande() {
+        Offre loinBonMarche = offre(1, 4.05, 9.70, "Paracétamol", "500 mg", 300);
+        Offre procheCher = offre(2, 3.87, 11.52, "Paracétamol", "500 mg", 900);
+        Offre procheCherBis = offre(3, 3.87, 11.52, "Paracétamol", "500 mg", 900);
+        List<OffreClassee> res = ClassementOffres.classer(List.of(procheCherBis, loinBonMarche, procheCher),
+                "paracetamol 500", 3.8667, 11.5167, Map.of());
+        assertThat(ClassementOffres.trier(res, Tri.PRIX)).extracting(e -> e.offre().pharmacie().getId())
+                .containsExactly(1L, 2L, 3L);
+        // À égalité de distance et de prix, l'ordre suit l'id : la pagination ne saute ni ne répète rien.
+        assertThat(ClassementOffres.trier(res, Tri.DISTANCE)).extracting(e -> e.offre().pharmacie().getId())
+                .containsExactly(2L, 3L, 1L);
+    }
+
+    @Test
+    void leTriParDistanceDemandeUnePosition() {
+        assertThat(Tri.de(null, true)).isEqualTo(Tri.COMBINE);
+        assertThat(Tri.de(null, false)).isEqualTo(Tri.PRIX);
+        assertThat(Tri.de("Distance", true)).isEqualTo(Tri.DISTANCE);
+        assertThatThrownBy(() -> Tri.de("distance", false)).hasMessageContaining("position");
+        assertThatThrownBy(() -> Tri.de("note", true)).isInstanceOf(IllegalArgumentException.class);
     }
 }

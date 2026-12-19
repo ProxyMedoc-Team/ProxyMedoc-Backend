@@ -7,6 +7,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Function;
 import com.yowyob.proxymedoc.application.port.in.CatalogueUseCase.FicheMedicament;
+import com.yowyob.proxymedoc.application.port.in.HorairesUseCase.GardeDetaillee;
+import com.yowyob.proxymedoc.application.port.in.HorairesUseCase.Horaires;
+import com.yowyob.proxymedoc.application.port.in.OffresUseCase.OffreDetaillee;
+import com.yowyob.proxymedoc.application.port.in.OffresUseCase.ResultatMouvement;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase.OrdonnanceDetaillee;
 import com.yowyob.proxymedoc.application.port.in.Page;
 import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase.PrescriptionDetaillee;
@@ -14,13 +18,19 @@ import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase.LigneCatalogu
 import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase.PharmacieDetaillee;
 import com.yowyob.proxymedoc.application.port.in.ReservationsUseCase.ReservationDetaillee;
 import com.yowyob.proxymedoc.domain.model.LignePrescription;
+import com.yowyob.proxymedoc.domain.model.EtatOuverture;
+import com.yowyob.proxymedoc.domain.model.Garde;
+import com.yowyob.proxymedoc.domain.model.HoraireException;
 import com.yowyob.proxymedoc.domain.model.Medicament;
+import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.domain.model.Notification;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Prescription;
+import com.yowyob.proxymedoc.domain.model.PlageHoraire;
 import com.yowyob.proxymedoc.domain.model.Reservation;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
+import com.yowyob.proxymedoc.domain.model.Stock;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
 import com.yowyob.proxymedoc.domain.service.ClassementOffres.OffreClassee;
 
@@ -70,31 +80,36 @@ final class Payloads {
         m.put("photo2Url", p.getPhoto2Url());
         m.put("photo3Url", p.getPhoto3Url());
         m.put("images", p.images());
-        m.put("meds", d.catalogue().stream().map(l -> medicament(l, vueOfficine)).toList());
+        m.put("meds", d.catalogue().stream().map(l -> medicament(l, d.complet())).toList());
         return m;
     }
 
     /**
-     * Un médicament tel que vendu par une pharmacie : prix en XAF et, selon le lecteur, quantités
-     * exactes (l'officine) ou indicateur daté (le public, STK-04).
+     * Un médicament tel que vendu par une pharmacie (format historique du frontend). « stock » vaut
+     * le physique pour l'officine elle-même (complet) et le disponible (physique − réservé) pour le
+     * public, qui reçoit aussi l'indicateur STK-04.
      */
-    static Map<String, Object> medicament(LigneCatalogue l, boolean vueOfficine) {
+    static Map<String, Object> medicament(LigneCatalogue l, boolean complet) {
         Medicament med = l.medicament();
+        Stock s = l.stock();
         Map<String, Object> m = new HashMap<>();
         m.put("id", med.getId());
         m.put("nom", med.getDenomination());
         m.put("denomination", med.getDenomination());
-        m.put("prix", l.stock().getPrixUnitaire());
-        if (vueOfficine) {
-            m.put("stock", l.stock().quantite());
-            m.put("quantiteBloquee", l.stock().quantiteBloquee());
-            m.put("disponible", l.stock().disponible());
-            m.put("seuilAlerte", l.stock().getSeuilAlerte());
+        m.put("prix", prix(s));
+        m.put("stock", complet ? s.physique() : s.disponible());
+        m.put("indicateur", s.indicateur().name());
+        m.put("dateMaj", s.getMajLe());
+        if (complet) {
+            m.put("disponible", s.disponible());
+            m.put("bloque", s.bloque());
+            m.put("seuilAlerte", s.seuil());
+            m.put("publiee", s.estPubliee());
+            m.put("delivrable", s.estDelivrable());
+            m.put("active", s.estActive());
         }
-        m.put("indicateur", l.stock().indicateur().name());
-        m.put("dateMaj", l.stock().getDateMaj());
         m.put("description", med.getDescription());
-        m.put("dispo", l.stock().estDisponible());
+        m.put("dispo", s.estDisponible());
         m.put("image", med.getImageUrl());
         m.put("imageUrl", med.getImageUrl());
         m.put("noticeUrl", med.getNoticeUrl());
@@ -185,13 +200,14 @@ final class Payloads {
         return m;
     }
 
-    /** Liste paginée (TEC-02) : { contenu[], page, taille, total }. */
+    /** Liste paginée (TEC-02) : { contenu[], page, taille, total, pages }, page à partir de 0. */
     static <T> Map<String, Object> page(Page<T> page, Function<T, Map<String, Object>> element) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("contenu", page.contenu().stream().map(element).toList());
         m.put("page", page.page());
         m.put("taille", page.taille());
         m.put("total", page.total());
+        m.put("pages", page.pages());
         return m;
     }
 
@@ -304,6 +320,184 @@ final class Payloads {
         m.put("message", message);
         m.put(cle, valeur);
         return m;
+    }
+
+    /** Prix en francs CFA (XAF) entiers. */
+    static Long prix(Stock s) {
+        return s.getPrixUnitaire() == null ? null : s.getPrixUnitaire().longValue();
+    }
+
+    /** STK-01 : une offre vue par son officine (quantités exactes). */
+    static Map<String, Object> offreOfficine(OffreDetaillee o) {
+        Medicament med = o.medicament();
+        Stock s = o.stock();
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", med.getId());
+        m.put("medicamentId", med.getId());
+        m.put("stockId", s.getId());
+        m.put("denomination", med.getDenomination());
+        m.put("categorie", med.getCategorie());
+        m.put("dosage", med.getDosage());
+        m.put("formeGalenique", med.getFormeGalenique());
+        m.put("description", med.getDescription());
+        m.put("exigeOrdonnance", Boolean.TRUE.equals(med.getExigeOrdonnance()));
+        m.put("imageUrl", med.getImageUrl());
+        m.put("noticeUrl", med.getNoticeUrl());
+        m.put("prix", prix(s));
+        m.put("prixMaj", s.getPrixMaj());
+        m.put("physique", s.physique());
+        m.put("bloque", s.bloque());
+        m.put("disponible", s.disponible());
+        m.put("seuilAlerte", s.seuil());
+        m.put("sousSeuil", s.estSousSeuil());
+        m.put("indicateur", s.indicateur().name());
+        m.put("publiee", s.estPubliee());
+        m.put("delivrable", s.estDelivrable());
+        m.put("active", s.estActive());
+        m.put("dateMaj", s.getMajLe());
+        return m;
+    }
+
+    /** STK-04 : une offre vue du public — jamais la quantité exacte. */
+    static Map<String, Object> offrePublique(OffreDetaillee o) {
+        Medicament med = o.medicament();
+        Stock s = o.stock();
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", med.getId());
+        m.put("medicamentId", med.getId());
+        m.put("pharmacieId", s.getPharmacieId());
+        m.put("denomination", med.getDenomination());
+        m.put("categorie", med.getCategorie());
+        m.put("dosage", med.getDosage());
+        m.put("formeGalenique", med.getFormeGalenique());
+        m.put("exigeOrdonnance", Boolean.TRUE.equals(med.getExigeOrdonnance()));
+        m.put("imageUrl", med.getImageUrl());
+        m.put("prix", prix(s));
+        m.put("indicateur", s.indicateur().name());
+        m.put("reservable", s.estDisponible());
+        m.put("dateMaj", s.getMajLe());
+        return m;
+    }
+
+    static Map<String, Object> mouvement(MouvementStock mv) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", mv.getId());
+        m.put("medicamentId", mv.getMedicamentId());
+        m.put("type", mv.getType() != null ? mv.getType().name() : null);
+        m.put("quantite", mv.getQuantite());
+        m.put("physiqueAvant", mv.getPhysiqueAvant());
+        m.put("physiqueApres", mv.getPhysiqueApres());
+        m.put("motif", mv.getMotif());
+        m.put("auteurId", mv.getAuteurId());
+        m.put("date", mv.getDateMouvement());
+        return m;
+    }
+
+    static Map<String, Object> resultatMouvement(ResultatMouvement r) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("mouvement", mouvement(r.mouvement()));
+        m.put("offre", offreOfficine(r.offre()));
+        m.put("alerte", r.alerte());
+        return m;
+    }
+
+    /**
+     * PHA-04 : ajoute l'état calculé (OUVERTE, FERMEE, DE_GARDE, INCONNU). Les clés historiques
+     * « garde » / « estDeGarde » reflètent désormais une garde VALIDÉE en cours (PHA-03), plus la
+     * simple déclaration de l'officine.
+     */
+    static Map<String, Object> avecEtat(Map<String, Object> m, EtatOuverture etat) {
+        EtatOuverture e = etat == null ? EtatOuverture.INCONNU : etat;
+        m.put("etat", e.name());
+        if (m.containsKey("garde")) {
+            m.put("garde", e == EtatOuverture.DE_GARDE);
+        }
+        if (m.containsKey("estDeGarde")) {
+            m.put("estDeGarde", e == EtatOuverture.DE_GARDE);
+        }
+        return m;
+    }
+
+    /** REC-01 / REC-02 : une offre trouvée, sans quantité exacte (STK-04). */
+    static Map<String, Object> resultatRecherche(OffreClassee e, EtatOuverture etat) {
+        Pharmacie p = e.offre().pharmacie();
+        Medicament med = e.offre().medicament();
+        Stock s = e.offre().stock();
+        Map<String, Object> m = new HashMap<>();
+        m.put("medicamentId", med.getId());
+        m.put("denomination", med.getDenomination());
+        m.put("dosage", med.getDosage());
+        m.put("formeGalenique", med.getFormeGalenique());
+        m.put("categorie", med.getCategorie());
+        m.put("exigeOrdonnance", Boolean.TRUE.equals(med.getExigeOrdonnance()));
+        m.put("imageUrl", med.getImageUrl());
+        m.put("prix", prix(s));
+        m.put("indicateur", s.indicateur().name());
+        m.put("dateMaj", s.getMajLe());
+        m.put("dosageCorrespond", e.dosageMatch());
+        m.put("pharmacieId", p.getId());
+        m.put("pharmacieNom", p.getNom());
+        m.put("quartier", p.getQuartier());
+        m.put("adresseComplete", p.adresseComplete(true));
+        m.put("telephone", p.getTelephone());
+        m.put("latitude", p.getLatitude());
+        m.put("longitude", p.getLongitude());
+        String source = e.distanceSource();
+        boolean connue = "ors".equals(source) || "haversine".equals(source);
+        m.put("distanceKm", connue ? Math.round(e.distance() * 100) / 100.0 : null);
+        m.put("distanceType", "ors".equals(source) ? "route" : "haversine".equals(source) ? "vol_oiseau" : null);
+        m.put("score", e.score());
+        m.put("etat", (etat == null ? EtatOuverture.INCONNU : etat).name());
+        return m;
+    }
+
+    static Map<String, Object> horaires(Horaires h) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("pharmacieId", h.pharmacieId());
+        m.put("etat", h.etat().name());
+        m.put("semaine", h.semaine().stream().map(Payloads::plage).toList());
+        m.put("exceptions", h.exceptions().stream().map(Payloads::exception).toList());
+        m.put("gardes", h.gardes().stream().map(g -> garde(g, null)).toList());
+        return m;
+    }
+
+    static Map<String, Object> plage(PlageHoraire p) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("jour", p.getJour());
+        m.put("ouverture", p.getOuverture());
+        m.put("fermeture", p.getFermeture());
+        return m;
+    }
+
+    static Map<String, Object> exception(HoraireException e) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", e.getId());
+        m.put("date", e.getDateJour());
+        m.put("fermee", e.estFermee());
+        m.put("ouverture", e.getOuverture());
+        m.put("fermeture", e.getFermeture());
+        m.put("libelle", e.getLibelle());
+        return m;
+    }
+
+    static Map<String, Object> garde(Garde g, String pharmacieNom) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", g.getId());
+        m.put("pharmacieId", g.getPharmacieId());
+        if (pharmacieNom != null) {
+            m.put("pharmacieNom", pharmacieNom);
+        }
+        m.put("debut", g.getDebut());
+        m.put("fin", g.getFin());
+        m.put("statut", g.getStatut() != null ? g.getStatut().name() : null);
+        m.put("motifRejet", g.getMotifRejet());
+        m.put("dateDemande", g.getDateDemande());
+        m.put("dateDecision", g.getDateDecision());
+        return m;
+    }
+
+    static Map<String, Object> garde(GardeDetaillee d) {
+        return garde(d.garde(), d.pharmacieNom());
     }
 
     static List<Map<String, Object>> offres(List<OffreClassee> liste) {

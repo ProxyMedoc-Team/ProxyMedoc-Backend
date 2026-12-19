@@ -65,6 +65,9 @@ public class ReservationService implements ReservationsUseCase {
         return Mono.zip(medicament, pharmacie)
                 .switchIfEmpty(Mono.error(new IllegalArgumentException("Médicament ou pharmacie introuvable")))
                 .flatMap(t -> stocks.findByMedicamentIdAndPharmacieId(medicamentId, pharmacieId)
+                        // Bloc 2 : seules les offres réservables (visibles, délivrables) comptent, pour leur
+                        // disponible (physique − bloqué).
+                        .filter(Stock::estDisponible)
                         .map(Stock::disponible)
                         .defaultIfEmpty(0)
                         .flatMap(disponible -> {

@@ -33,7 +33,7 @@ public interface CatalogueUseCase {
 
     Mono<Stock> majStock(Utilisateur pharmacien, Long medicamentId, Integer quantite, Integer prixUnitaire, Integer seuilAlerte);
 
-    /** Retire le médicament ; la fiche est gardée si des réservations y font référence. */
+    /** STK-05 : désactive l'offre (jamais de suppression : réservations, reçus et mouvements restent). */
     Mono<Void> retirer(Utilisateur pharmacien, Long medicamentId);
 
     Mono<List<Suggestion>> suggestions(String requete);

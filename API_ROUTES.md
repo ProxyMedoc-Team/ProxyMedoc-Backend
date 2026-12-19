@@ -801,45 +801,92 @@ Sans route :
 
 ## 11. Bloc 2 · Catalogue, stock et recherche
 
+> **Décision (décembre 2026) : catalogue propre à chaque officine.** Il n'y a pas de référentiel
+> commun : REF-01 à REF-03 sont abandonnés. Une **offre** est un médicament du catalogue d'une
+> officine, avec son prix et son stock ; **son identifiant est celui du médicament**.
+> Les routes marquées *faite (Bloc 2)* sont disponibles sur la branche `feature/bloc2-catalogue`.
+> Rôle « Officine » : pour l'instant le rôle `PHARMACIE` (titulaire et préparateur arriveront avec le bloc 1).
+
+**Stock.** Trois quantités : **physique** (en rayon), **bloqué** (réservé, géré par le bloc 4) et
+**disponible** = physique − bloqué. Le physique ne change **que par un mouvement** daté, signé et
+motivé : `ENTREE` (quantité > 0), `SORTIE` (quantité > 0, retirée), `AJUSTEMENT` (signé, ≠ 0),
+`INVENTAIRE` (la quantité comptée devient le physique). Un mouvement qui ferait descendre le
+physique sous le bloqué est refusé (**409**). L'écriture est atomique : 10 sorties simultanées
+sur 4 boîtes donnent exactement 4 succès.
+
+**Seuil (STK-03).** Quand le disponible atteint le seuil (ou passe dessous), puis quand il tombe à
+0, l'officine reçoit **une** notification (`RUPTURE_STOCK`), pas une à chaque mouvement.
+
+**Public (STK-04).** Jamais de quantité : `indicateur` = `DISPONIBLE`, `STOCK_FAIBLE` (disponible ≤
+seuil, ou ≤ 2 sans seuil), `RUPTURE` ou `NON_DELIVRABLE`, avec `prix` (XAF entiers) et `dateMaj`.
+Les offres désactivées ou non publiées sont invisibles ; seules les offres publiées, actives,
+délivrables et disponibles d'officines validées sortent dans la recherche.
+
+**État d'une officine (PHA-04).** `etat` = `OUVERTE`, `FERMEE`, `DE_GARDE` ou `INCONNU` (pas
+d'horaires), à l'heure du Cameroun. Ordre : garde **validée** en cours, puis exception du jour,
+puis semaine. Ajouté à `/api/pharmacies`, `/validated`, `/with-stocks`, `/{id}`, `/{id}/details`,
+`/me`, `/search` et `/api/recherche`. Les anciennes clés `garde` / `estDeGarde` valent désormais
+« garde validée en cours » (la case cochée dans `PUT /me` n'a plus d'effet sur l'affichage).
+
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/referentiel?q=&page=&taille=` | Public |  | REF-01 | nouvelle |
-| GET | `/api/referentiel/{id}` | Public |  | REF-01 | nouvelle |
-| POST | `/api/referentiel/propositions` | Titulaire |  | REF-02 | nouvelle |
-| GET | `/api/admin/referentiel/propositions` | Admin |  | REF-02 | nouvelle |
-| POST | `/api/admin/referentiel/propositions/{id}/publier` | Admin | { source, version, dateEffet } | REF-02 | nouvelle |
-| POST | `/api/admin/referentiel/propositions/{id}/rejeter` | Admin | { motif } | REF-02 | nouvelle |
-| GET | `/api/referentiel/suggestions?q=` | Public | 10 résultats max | REF-03 | nouvelle |
-| GET | `/api/officine/offres?page=` | Officine |  | STK-01 | nouvelle |
-| POST | `/api/officine/offres` | Titulaire | { referentielId, prix, publiee, delivrable, seuilAlerte } | STK-01 | nouvelle |
-| PUT | `/api/officine/offres/{id}` | Titulaire | prix, publiée, délivrable, seuil | STK-01 | nouvelle |
-| POST | `/api/officine/offres/{id}/mouvements` | Officine | { type, quantite, motif } | STK-02 | nouvelle |
-| GET | `/api/officine/offres/{id}/mouvements` | Officine |  | STK-02 | nouvelle |
-| GET | `/api/officine/stock?sousSeuil=` | Officine | physique, bloqué, disponible | STK-02 | nouvelle |
-| GET | `/api/pharmacies/{id}/offres` | Public | indicateur + prix + date de mise à jour | STK-04 | nouvelle |
-| POST | `/api/officine/offres/{id}/desactiver` | Titulaire |  | STK-05 | nouvelle |
-| POST | `/api/officine/offres/{id}/reactiver` | Titulaire |  | STK-05 | nouvelle |
-| GET | `/api/pharmacies` | Public | validées seulement | PHA-03 | existe |
-| GET | `/api/pharmacies/{id}` | Public | + état ouvert / fermé / de garde | PHA-03 | **à modifier** |
-| GET | `/api/pharmacies/me` | Officine |  | PHA-03 | existe |
-| PUT | `/api/pharmacies/me` | Titulaire |  | PHA-03 | existe |
-| PUT | `/api/pharmacies/me/photos` | Titulaire | multipart | PHA-03 | existe |
-| GET | `/api/pharmacies/{id}/horaires` | Public |  | PHA-04 | nouvelle |
-| GET | `/api/pharmacies/de-garde?date=` | Public |  | PHA-04 | nouvelle |
-| PUT | `/api/officine/horaires` | Titulaire | semaine + exceptions | PHA-04 | nouvelle |
-| POST | `/api/officine/gardes` | Titulaire | { debut, fin } | PHA-04 | nouvelle |
-| POST | `/api/admin/gardes/{id}/valider` | Admin |  | PHA-04 | nouvelle |
-| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } | PHA-04 | nouvelle |
-| GET | `/api/recherche?q=&lat=&lon=` | Public | remplace /api/pharmacies/search | REC-01 | nouvelle |
-| GET | `/api/recherche?…&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public |  | REC-02 | nouvelle |
+| GET | `/api/officine/offres?q=&etat=actives\|inactives\|toutes&sousSeuil=&page=&taille=` | Officine | page d'offres avec physique, bloqué, disponible | STK-01 | faite (Bloc 2) |
+| POST | `/api/officine/offres` | Officine | { denomination, dosage, formeGalenique, categorie, description, exigeOrdonnance, imageUrl, noticeUrl, **prix**, quantiteInitiale, seuilAlerte, publiee, delivrable } → 201 ; même dénomination+dosage+forme déjà au catalogue → 400 | STK-01 | faite (Bloc 2) |
+| GET | `/api/officine/offres/{id}` | Officine |  | STK-01 | faite (Bloc 2) |
+| PATCH | `/api/officine/offres/{id}` | Officine | { prix?, publiee?, delivrable?, seuilAlerte? } (le stock passe par les mouvements) | STK-01 | faite (Bloc 2) |
+| POST | `/api/officine/offres/{id}/mouvements` | Officine | { type, quantite, motif } → 201 { mouvement, offre, alerte } ; 409 si sous le bloqué | STK-02 | faite (Bloc 2) |
+| GET | `/api/officine/offres/{id}/mouvements?page=&taille=` | Officine | plus récent d'abord | STK-02 | faite (Bloc 2) |
+| GET | `/api/officine/alertes` | Officine | offres actives au seuil ou en rupture | STK-03 | faite (Bloc 2) |
+| GET | `/api/pharmacies/{id}/offres` | Public | indicateur, prix, dateMaj, reservable ; 404 si officine non validée | STK-04 | faite (Bloc 2) |
+| POST | `/api/officine/offres/{id}/desactiver` | Officine | rien n'est supprimé | STK-05 | faite (Bloc 2) |
+| POST | `/api/officine/offres/{id}/reactiver` | Officine |  | STK-05 | faite (Bloc 2) |
+| GET | `/api/pharmacies/{id}` | Public | + `etat` | PHA-04 | faite (Bloc 2) |
+| GET | `/api/pharmacies/{id}/horaires` | Public | { etat, semaine, exceptions (60 j), gardes validées à venir } | PHA-04 | faite (Bloc 2) |
+| GET | `/api/officine/horaires` | Officine | idem + toutes ses gardes | PHA-04 | faite (Bloc 2) |
+| PUT | `/api/officine/horaires` | Officine | { plages: [{ jour 1-7, ouverture "HH:mm", fermeture }] } ; remplace la semaine ; plusieurs plages par jour, sans chevauchement ; 24h/24 = 00:00-23:59 | PHA-04 | faite (Bloc 2) |
+| POST | `/api/officine/horaires/exceptions` | Officine | { date, fermee } ou { date, ouverture, fermeture, libelle } ; remplace l'exception du jour | PHA-04 | faite (Bloc 2) |
+| DELETE | `/api/officine/horaires/exceptions/{id}` | Officine | 204 | PHA-04 | faite (Bloc 2) |
+| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-03 | faite (Bloc 2) |
+| GET | `/api/officine/gardes` | Officine |  | PHA-03 | faite (Bloc 2) |
+| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-03 | faite (Bloc 2) |
+| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-03 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-03 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-03 | faite (Bloc 2) |
+| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-03 | faite (Bloc 2) |
+| GET | `/api/recherche?q=&lat=&lon=&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public | voir ci-dessous | REC-01, REC-02 | faite (Bloc 2) |
 | GET | `/api/geo/recherche?q=` | Public | choisir un quartier | REC-02 | existe |
 | GET | `/api/geo/inverse?lat=&lon=` | Public |  | REC-02 | existe |
-| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=` | Patient |  | REC-03 | nouvelle |
+| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=` | Patient | attend le bloc 3 | REC-03 | nouvelle |
 | GET | `/api/pharmacies/{id}/itineraire?lat=&lon=` | Public |  | REC-04 | existe |
 
+**`GET /api/recherche`.** `q` : 2 caractères au moins. `tri` par défaut : `combine` avec une position,
+`prix` sinon ; `distance`, `combine` et `rayon` (km, ≤ 100) exigent `lat` et `lon` au Cameroun
+(sinon 400). `quartier` ignore accents, casse et ponctuation (« mvog ada » = « Mvog-Ada »). Le dosage
+demandé passe d'abord ; à égalité, l'ordre est stable (id officine puis médicament), donc les
+pages ne se recouvrent pas. Réponse : `{ contenu, page, taille, total, pages }` ; chaque élément :
+`medicamentId, denomination, dosage, formeGalenique, categorie, exigeOrdonnance, imageUrl, prix,
+indicateur, dateMaj, dosageCorrespond, pharmacieId, pharmacieNom, quartier, adresseComplete, telephone,
+latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score, etat`.
+
+**Anciennes routes, gardées pour le frontend actuel** (même format, comportement aligné) :
+
+- `PUT /api/medicaments/{id}/stock` : prix arrondi au franc ; une `quantiteDisponible` différente
+  devient un mouvement `INVENTAIRE` (409 si sous le bloqué). Réponse `{ success, stock (physique),
+  disponible, bloque, prix }`.
+- `DELETE /api/medicaments/{id}/stock` : **désactive** l'offre (204) ; plus de suppression.
+- `POST /api/medicaments`, `/with-files` : le stock initial passe par un mouvement `ENTREE`.
+- `meds` de `/api/pharmacies/{id}/details`, `/with-stocks` et `med` de `/search` : offres visibles
+  seulement ; `stock` = **disponible** (et non plus le physique) ; ajout de `indicateur` et `dateMaj` ;
+  `prix` entier. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
+  `disponible`, `bloque`, `seuilAlerte`, `publiee`, `delivrable`, `active`.
+- `/api/pharmacies/search` et `POST /api/reservations` ne retiennent que les offres réservables.
+
+À faire côté frontend : passer à `/api/recherche` et `/api/pharmacies/{id}/offres`, qui n'exposent
+jamais la quantité (le frontend actuel affiche encore « X en stock » à partir de `stock`).
+
 Sans route : 
-- REF-04 : Pas de route : données chargées au démarrage (DEMO_DATA_ENABLED).
-- STK-03 : Pas de route propre : champ seuilAlerte de STK-01 ; l'alerte part par le bloc 5.
+- REF-01 à REF-03 : abandonnés (catalogue propre à chaque officine).
+- REF-04 : données de démonstration au démarrage (DEMO_DATA_ENABLED), stock et horaires compris.
 
 ## 12. Bloc 3 · Ordonnances
 

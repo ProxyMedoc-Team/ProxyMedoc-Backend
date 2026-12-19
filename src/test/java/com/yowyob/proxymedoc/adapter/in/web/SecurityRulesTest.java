@@ -21,6 +21,8 @@ import com.yowyob.proxymedoc.adapter.in.web.security.JetonAuthentifie;
 import com.yowyob.proxymedoc.adapter.in.web.security.SessionUtilisateur;
 import com.yowyob.proxymedoc.application.port.in.CatalogueUseCase;
 import com.yowyob.proxymedoc.application.port.in.GeocodageUseCase;
+import com.yowyob.proxymedoc.application.port.in.HorairesUseCase;
+import com.yowyob.proxymedoc.application.port.in.OffresUseCase;
 import com.yowyob.proxymedoc.application.port.in.NotificationsUseCase;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase;
 import com.yowyob.proxymedoc.application.port.in.PharmaciesUseCase;
@@ -67,12 +69,15 @@ class SecurityRulesTest {
     @MockitoBean private RechercheOffresUseCase recherche;
     @MockitoBean private ProfilsUseCase profils;
     @MockitoBean private PrescriptionsUseCase prescriptions;
+    @MockitoBean private OffresUseCase offres;
+    @MockitoBean private HorairesUseCase horaires;
 
     private WebTestClient client;
 
     @BeforeEach
     void setUp() {
         client = WebTestClient.bindToApplicationContext(context).apply(springSecurity()).configureClient().build();
+        when(horaires.etats(any())).thenReturn(Mono.just(Map.of()));
     }
 
     private static JetonAuthentifie session(Utilisateur u) {
@@ -212,10 +217,55 @@ class SecurityRulesTest {
 
         Pharmacie validee = Fixtures.pharmacie(10, StatutPharmacie.VALIDEE);
         when(pharmacies.changerStatut(eq(10L), eq("VALIDEE"), any())).thenReturn(Mono.just(validee));
-        when(pharmacies.detailler(validee)).thenReturn(Mono.just(new PharmacieDetaillee(validee, List.of())));
+        when(pharmacies.detaillerComplet(validee)).thenReturn(Mono.just(new PharmacieDetaillee(validee, List.of(), true)));
         en(admin).patch().uri("/api/pharmacies/10/status").contentType(MediaType.APPLICATION_JSON).bodyValue(corps)
                 .exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.pharmacy.statut").isEqualTo("active");
+    }
+
+    @Test
+    void lEspaceOfficineEstReserveAuxPharmaciens() {
+        client.get().uri("/api/officine/offres").exchange().expectStatus().isUnauthorized();
+        en(patient).get().uri("/api/officine/offres").exchange().expectStatus().isForbidden();
+        en(admin).get().uri("/api/officine/horaires").exchange().expectStatus().isForbidden();
+        en(patient).post().uri("/api/officine/offres/5/mouvements").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"type\":\"ENTREE\",\"quantite\":1,\"motif\":\"x\"}")
+                .exchange().expectStatus().isForbidden();
+        when(offres.mesOffres(any(), any(), any(), any(), any()))
+                .thenReturn(Mono.just(new com.yowyob.proxymedoc.application.port.in.Page<>(List.of(), 0, 20, 0)));
+        en(pharmacien).get().uri("/api/officine/offres").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.total").isEqualTo(0).jsonPath("$.pages").isEqualTo(0);
+    }
+
+    @Test
+    void unMouvementSansMotifEstRefuseAvantLeCasDUsage() {
+        en(pharmacien).post().uri("/api/officine/offres/5/mouvements").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"type\":\"ENTREE\",\"quantite\":3}")
+                .exchange().expectStatus().isBadRequest();
+        en(pharmacien).post().uri("/api/officine/offres/5/mouvements").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue("{\"type\":\"VOL\",\"quantite\":3,\"motif\":\"x\"}")
+                .exchange().expectStatus().isBadRequest();
+    }
+
+    @Test
+    void laRechercheLesOffresEtLesGardesSontPubliques() {
+        when(recherche.rechercher(any(RechercheOffresUseCase.Criteres.class), any(), any()))
+                .thenReturn(Mono.just(new com.yowyob.proxymedoc.application.port.in.Page<>(List.of(), 0, 20, 0)));
+        client.get().uri("/api/recherche?q=paracetamol").exchange().expectStatus().isOk();
+        when(offres.offresPubliques(10L)).thenReturn(Mono.just(List.of()));
+        client.get().uri("/api/pharmacies/10/offres").exchange().expectStatus().isOk();
+        when(horaires.deGarde(any())).thenReturn(Mono.just(List.of()));
+        client.get().uri("/api/pharmacies/de-garde?date=2026-12-24").exchange().expectStatus().isOk();
+    }
+
+    @Test
+    void seulLAdminDecideDesGardes() {
+        en(pharmacien).post().uri("/api/admin/gardes/7/valider").exchange().expectStatus().isForbidden();
+        en(pharmacien).get().uri("/api/admin/gardes").exchange().expectStatus().isForbidden();
+        when(horaires.gardes(any(), any()))
+                .thenReturn(Mono.just(new com.yowyob.proxymedoc.application.port.in.Page<>(List.of(), 0, 20, 0)));
+        en(admin).get().uri("/api/admin/gardes").exchange().expectStatus().isOk();
+        en(admin).get().uri("/api/admin/gardes?statut=PERDUE").exchange().expectStatus().isBadRequest();
     }
 
     @Test

@@ -8,10 +8,10 @@ import reactor.core.publisher.Mono;
 interface StockR2dbcRepository extends ReactiveCrudRepository<StockEntity, Long> {
 
     Mono<StockEntity> findByMedicamentIdAndPharmacieId(Long medicamentId, Long pharmacieId);
-    Flux<StockEntity> findByPharmacieId(Long pharmacieId);
-    Flux<StockEntity> findByQuantiteDisponibleGreaterThan(Integer quantite);
 
-    /** Offres réellement disponibles : le stock physique moins les réservations actives. */
-    @Query("SELECT * FROM stock WHERE quantite_disponible - quantite_bloquee > 0")
-    Flux<StockEntity> findDisponibles();
+    Flux<StockEntity> findByPharmacieId(Long pharmacieId);
+
+    /** Offres réservables : actives, publiées, délivrables, avec du disponible (physique − bloqué). */
+    @Query("SELECT * FROM stock WHERE active AND publiee AND delivrable AND quantite_disponible > quantite_bloquee")
+    Flux<StockEntity> findReservables();
 }

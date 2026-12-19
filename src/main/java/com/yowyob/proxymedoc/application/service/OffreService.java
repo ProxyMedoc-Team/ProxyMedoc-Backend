@@ -1,0 +1,246 @@
+package com.yowyob.proxymedoc.application.service;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.yowyob.proxymedoc.application.port.in.OffresUseCase;
+import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.MouvementStockRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
+import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
+import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
+import com.yowyob.proxymedoc.domain.model.Medicament;
+import com.yowyob.proxymedoc.domain.model.MouvementStock;
+import com.yowyob.proxymedoc.application.port.in.Page;
+import com.yowyob.proxymedoc.domain.model.Pagination;
+import com.yowyob.proxymedoc.domain.model.Pharmacie;
+import com.yowyob.proxymedoc.domain.model.Role;
+import com.yowyob.proxymedoc.domain.model.Stock;
+import com.yowyob.proxymedoc.domain.model.TypeMouvement;
+import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.service.Texte;
+import reactor.core.publisher.Mono;
+
+@Service
+public class OffreService implements OffresUseCase {
+
+    private static final int DENOMINATION_MAX = 255;
+
+    private final MedicamentRepositoryPort medicaments;
+    private final StockRepositoryPort stocks;
+    private final MouvementStockRepositoryPort mouvements;
+    private final PharmacieRepositoryPort pharmacies;
+    private final GestionStock gestion;
+
+    public OffreService(MedicamentRepositoryPort medicaments, StockRepositoryPort stocks,
+                        MouvementStockRepositoryPort mouvements, PharmacieRepositoryPort pharmacies, GestionStock gestion) {
+        this.medicaments = medicaments;
+        this.stocks = stocks;
+        this.mouvements = mouvements;
+        this.pharmacies = pharmacies;
+        this.gestion = gestion;
+    }
+
+    @Override
+    public Mono<Page<OffreDetaillee>> mesOffres(Utilisateur pharmacien, String q, String etat, Boolean sousSeuil,
+                                                Pagination pagination) {
+        Predicate<Stock> parEtat = switch (etat == null || etat.isBlank() ? "actives" : etat.trim().toLowerCase(Locale.ROOT)) {
+            case "actives" -> Stock::estActive;
+            case "inactives" -> s -> !s.estActive();
+            case "toutes" -> s -> true;
+            default -> throw new IllegalArgumentException("etat doit valoir actives, inactives ou toutes");
+        };
+        String texte = Texte.normaliser(q);
+        return pharmacieDe(pharmacien)
+                .flatMap(this::catalogue)
+                .map(liste -> {
+                    List<OffreDetaillee> filtrees = liste.stream()
+                            .filter(o -> parEtat.test(o.stock()))
+                            .filter(o -> !Boolean.TRUE.equals(sousSeuil) || aReapprovisionner(o.stock()))
+                            .filter(o -> texte.isEmpty() || correspond(o.medicament(), texte))
+                            .toList();
+                    int debut = (int) Math.min(pagination.decalage(), filtrees.size());
+                    int fin = Math.min(debut + pagination.taille(), filtrees.size());
+                    return new Page<>(filtrees.subList(debut, fin), pagination.page(), pagination.taille(), filtrees.size());
+                });
+    }
+
+    @Override
+    public Mono<OffreDetaillee> monOffre(Utilisateur pharmacien, Long medicamentId) {
+        return offreDe(pharmacien, medicamentId);
+    }
+
+    @Override
+    @Transactional
+    public Mono<OffreDetaillee> creer(Utilisateur pharmacien, NouvelleOffre n) {
+        return pharmacieDe(pharmacien).flatMap(pharmacieId -> {
+            Medicament fiche = n.fiche();
+            verifierFiche(fiche);
+            if (n.prix() == null) {
+                return Mono.error(new IllegalArgumentException("Le prix est requis (FCFA entiers)"));
+            }
+            Stock.verifierPrix(n.prix());
+            int initiale = n.quantiteInitiale() == null ? 0 : n.quantiteInitiale();
+            if (initiale < 0) {
+                return Mono.error(new IllegalArgumentException("La quantité initiale doit être >= 0"));
+            }
+            fiche.setId(null);
+            fiche.setPharmacieId(pharmacieId);
+            return medicaments.findByPharmacieId(pharmacieId)
+                    .any(m -> memeProduit(m, fiche))
+                    .flatMap(doublon -> doublon
+                            ? Mono.error(new IllegalArgumentException(
+                                    "Ce produit (dénomination, dosage, forme) existe déjà dans votre catalogue"))
+                            : medicaments.save(fiche))
+                    .flatMap(med -> {
+                        Stock stock = Stock.nouveau(med.getId(), pharmacieId);
+                        stock.modifierOffre(n.prix(), n.publiee(), n.delivrable(), n.seuilAlerte());
+                        return stocks.save(stock).flatMap(saved -> initiale == 0
+                                ? Mono.just(new OffreDetaillee(med, saved))
+                                : gestion.appliquer(saved, med,
+                                                MouvementStock.Demande.de(TypeMouvement.ENTREE, initiale, "Stock initial"),
+                                                pharmacien.getId())
+                                        .map(a -> new OffreDetaillee(med, a.stock())));
+                    });
+        });
+    }
+
+    @Override
+    @Transactional
+    public Mono<OffreDetaillee> modifier(Utilisateur pharmacien, Long medicamentId, ModificationOffre m) {
+        if (m == null || (m.prix() == null && m.publiee() == null && m.delivrable() == null && m.seuilAlerte() == null)) {
+            return Mono.error(new IllegalArgumentException("Rien à modifier (prix, publiee, delivrable, seuilAlerte)"));
+        }
+        return offreDe(pharmacien, medicamentId).flatMap(o -> {
+            o.stock().modifierOffre(m.prix(), m.publiee(), m.delivrable(), m.seuilAlerte());
+            return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
+        });
+    }
+
+    @Override
+    @Transactional
+    public Mono<OffreDetaillee> desactiver(Utilisateur pharmacien, Long medicamentId) {
+        return offreDe(pharmacien, medicamentId).flatMap(o -> {
+            o.stock().desactiver();
+            return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
+        });
+    }
+
+    @Override
+    @Transactional
+    public Mono<OffreDetaillee> reactiver(Utilisateur pharmacien, Long medicamentId) {
+        return offreDe(pharmacien, medicamentId).flatMap(o -> {
+            o.stock().reactiver();
+            return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
+        });
+    }
+
+    @Override
+    @Transactional
+    public Mono<ResultatMouvement> mouvement(Utilisateur pharmacien, Long medicamentId, TypeMouvement type,
+                                             Integer quantite, String motif) {
+        MouvementStock.Demande demande;
+        try {
+            demande = MouvementStock.Demande.de(type, quantite, motif);
+        } catch (IllegalArgumentException e) {
+            return Mono.error(e);
+        }
+        return offreDe(pharmacien, medicamentId)
+                .flatMap(o -> gestion.appliquer(o.stock(), o.medicament(), demande, pharmacien.getId())
+                        .map(a -> new ResultatMouvement(a.mouvement(), new OffreDetaillee(o.medicament(), a.stock()),
+                                a.alerte())));
+    }
+
+    @Override
+    public Mono<Page<MouvementStock>> mouvements(Utilisateur pharmacien, Long medicamentId, Pagination pagination) {
+        return offreDe(pharmacien, medicamentId).flatMap(o -> mouvements.parStock(o.stock().getId(), pagination));
+    }
+
+    @Override
+    public Mono<List<OffreDetaillee>> alertes(Utilisateur pharmacien) {
+        return pharmacieDe(pharmacien).flatMap(this::catalogue)
+                .map(liste -> liste.stream()
+                        .filter(o -> o.stock().estActive() && aReapprovisionner(o.stock()))
+                        .sorted(Comparator.comparingInt((OffreDetaillee o) -> o.stock().disponible())
+                                .thenComparing(o -> Texte.normaliser(o.medicament().getDenomination())))
+                        .toList());
+    }
+
+    @Override
+    public Mono<List<OffreDetaillee>> offresPubliques(Long pharmacieId) {
+        return pharmacies.findById(pharmacieId)
+                .filter(Pharmacie::estValidee)
+                .switchIfEmpty(Mono.error(new IntrouvableException("Pharmacie introuvable")))
+                .flatMap(p -> catalogue(p.getId()))
+                .map(liste -> liste.stream().filter(o -> o.stock().estVisibleDuPublic()).toList());
+    }
+
+    // ------------------------------------------------------------------ outils
+
+    /** Catalogue complet de l'officine (offres actives ou non), trié par dénomination. */
+    private Mono<List<OffreDetaillee>> catalogue(Long pharmacieId) {
+        return Mono.zip(medicaments.findByPharmacieId(pharmacieId).collectMap(Medicament::getId),
+                        stocks.findByPharmacieId(pharmacieId).collectList())
+                .map(t -> {
+                    Map<Long, Medicament> parId = t.getT1();
+                    return t.getT2().stream()
+                            .filter(s -> parId.containsKey(s.getMedicamentId()))
+                            .map(s -> new OffreDetaillee(parId.get(s.getMedicamentId()), s))
+                            .sorted(Comparator.comparing((OffreDetaillee o) -> Texte.normaliser(o.medicament().getDenomination()))
+                                    .thenComparing(o -> o.medicament().getId()))
+                            .toList();
+                });
+    }
+
+    private Mono<OffreDetaillee> offreDe(Utilisateur pharmacien, Long medicamentId) {
+        return pharmacieDe(pharmacien).flatMap(pharmacieId -> medicaments.findById(medicamentId)
+                .switchIfEmpty(Mono.error(new IntrouvableException("Offre introuvable")))
+                .flatMap(m -> Objects.equals(m.getPharmacieId(), pharmacieId)
+                        ? stocks.findByMedicamentIdAndPharmacieId(m.getId(), pharmacieId)
+                                .switchIfEmpty(Mono.defer(() -> stocks.save(Stock.nouveau(m.getId(), pharmacieId))))
+                                .map(s -> new OffreDetaillee(m, s))
+                        : Mono.error(new AccesRefuseException("Cette offre n'appartient pas à votre officine"))));
+    }
+
+    static boolean aReapprovisionner(Stock s) {
+        return s.disponible() == 0 || s.estSousSeuil();
+    }
+
+    private static boolean correspond(Medicament m, String texte) {
+        return Stream.of(m.getDenomination(), m.getCategorie(), m.getDosage(), m.getFormeGalenique())
+                .anyMatch(c -> Texte.normaliser(c).contains(texte));
+    }
+
+    static boolean memeProduit(Medicament a, Medicament b) {
+        return Texte.normaliser(a.getDenomination()).equals(Texte.normaliser(b.getDenomination()))
+                && Texte.normaliser(a.getDosage()).equals(Texte.normaliser(b.getDosage()))
+                && Texte.normaliser(a.getFormeGalenique()).equals(Texte.normaliser(b.getFormeGalenique()));
+    }
+
+    static void verifierFiche(Medicament fiche) {
+        if (fiche == null || fiche.getDenomination() == null || fiche.getDenomination().isBlank()) {
+            throw new IllegalArgumentException("La dénomination du médicament est requise");
+        }
+        fiche.setDenomination(fiche.getDenomination().trim());
+        if (fiche.getDenomination().length() > DENOMINATION_MAX) {
+            throw new IllegalArgumentException("La dénomination ne doit pas dépasser " + DENOMINATION_MAX + " caractères");
+        }
+        if (fiche.getExigeOrdonnance() == null) {
+            fiche.setExigeOrdonnance(false);
+        }
+    }
+
+    static Mono<Long> pharmacieDe(Utilisateur user) {
+        if (user != null && user.getRole() == Role.PHARMACIE && user.getPharmacieId() != null) {
+            return Mono.just(user.getPharmacieId());
+        }
+        return Mono.error(new AccesRefuseException("Réservé aux pharmaciens rattachés à une pharmacie"));
+    }
+}

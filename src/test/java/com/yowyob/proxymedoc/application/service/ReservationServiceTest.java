@@ -158,6 +158,20 @@ class ReservationServiceTest {
     }
 
     @Test
+    void seulLeDisponibleCompteEtUneOffreNonPublieeNEstPasReservable() {
+        var s = stock(1, 5L, 10L, 4, 1500);
+        s.setQuantiteBloquee(3);
+        when(stocks.findByMedicamentIdAndPharmacieId(5L, 10L)).thenReturn(Mono.just(s));
+        StepVerifier.create(service.creer(patient, 5L, 10L, 2, null))
+                .expectErrorMatches(e -> e instanceof IllegalArgumentException && e.getMessage().contains("Seulement 1"))
+                .verify();
+        var masque = stock(1, 5L, 10L, 4, 1500);
+        masque.modifierOffre(null, false, null, null);
+        when(stocks.findByMedicamentIdAndPharmacieId(5L, 10L)).thenReturn(Mono.just(masque));
+        StepVerifier.create(service.creer(patient, 5L, 10L, 1, null)).expectError(IllegalArgumentException.class).verify();
+    }
+
+    @Test
     void uneReservationDansUnePharmacieNonValideeEstRefusee() {
         when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.EN_ATTENTE)));
         StepVerifier.create(service.creer(patient, 5L, 10L, 1, null))

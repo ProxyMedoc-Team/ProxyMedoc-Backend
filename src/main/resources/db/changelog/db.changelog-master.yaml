@@ -7,3 +7,5 @@ databaseChangeLog:
       file: db/changelog/003-bloc3-ordonnances.sql
   - include:
       file: db/changelog/004-bloc3-p2.sql
+  - include:
+      file: db/changelog/005-bloc2-catalogue-stock.sql

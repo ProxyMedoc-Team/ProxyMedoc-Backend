@@ -45,13 +45,15 @@ public class AuthController {
     private final ProfilsUseCase profils;
     private final ReactiveJwtDecoder decodeur;
     private final UtilisateurCourant courant;
+    private final ConvertisseurJetons convertisseur;
 
     public AuthController(IdentiteKernelPort identite, ProfilsUseCase profils, ReactiveJwtDecoder decodeur,
-                          UtilisateurCourant courant) {
+                          UtilisateurCourant courant, ConvertisseurJetons convertisseur) {
         this.identite = identite;
         this.profils = profils;
         this.decodeur = decodeur;
         this.courant = courant;
+        this.convertisseur = convertisseur;
     }
 
     /** {"email", "password"} → jeton Kernel + profil ProxyMédoc (null s'il reste à créer). */
@@ -64,10 +66,8 @@ public class AuthController {
         }
         return identite.connexion(email, motDePasse)
                 .flatMap(jetons -> decodeur.decode(jetons.accessToken())
-                        .flatMap(jwt -> profils.resoudre(ConvertisseurJetons.identite(jwt)))
-                        .map(Optional::of)
-                        .defaultIfEmpty(Optional.empty())
-                        .map(profil -> reponse("Connexion réussie", jetons, profil.orElse(null), null)));
+                        .flatMap(convertisseur::resoudre)
+                        .map(resolu -> reponse("Connexion réussie", jetons, resolu.utilisateur(), null)));
     }
 
     @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -118,7 +118,8 @@ public class AuthController {
         }
         return identite.inscription(new NouveauCompte(d.prenom(), d.nom(), d.email(), d.telephone(), motDePasse))
                 .flatMap(jetons -> decodeur.decode(jetons.accessToken())
-                        .map(jwt -> new Compte(ConvertisseurJetons.identite(jwt), jetons)));
+                        .flatMap(jwt -> convertisseur.completer(ConvertisseurJetons.identite(jwt), jetons.accessToken()))
+                        .map(id -> new Compte(id, jetons)));
     }
 
     /** Profil de l'utilisateur connecté ; « profilRequis » si l'inscription reste à terminer. */

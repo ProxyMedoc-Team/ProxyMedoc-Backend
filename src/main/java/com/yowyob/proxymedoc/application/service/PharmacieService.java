@@ -69,14 +69,25 @@ public class PharmacieService implements PharmaciesUseCase {
 
     @Override
     public Mono<PharmacieDetaillee> detailler(Pharmacie pharmacie) {
-        return stocks.findByPharmacieId(pharmacie.getId()).collectList()
+        return detailler(pharmacie, false);
+    }
+
+    @Override
+    public Mono<PharmacieDetaillee> detaillerComplet(Pharmacie pharmacie) {
+        return detailler(pharmacie, true);
+    }
+
+    private Mono<PharmacieDetaillee> detailler(Pharmacie pharmacie, boolean complet) {
+        return stocks.findByPharmacieId(pharmacie.getId())
+                .filter(s -> complet || s.estVisibleDuPublic())
+                .collectList()
                 .flatMap(liste -> medicaments.findAllById(liste.stream().map(Stock::getMedicamentId).toList())
                         .collectMap(Medicament::getId)
                         .map(parId -> new PharmacieDetaillee(pharmacie, liste.stream()
                                 .filter(s -> parId.containsKey(s.getMedicamentId()))
                                 .map(s -> new LigneCatalogue(parId.get(s.getMedicamentId()), s))
                                 .sorted(Comparator.comparing(l -> Objects.toString(l.medicament().getDenomination(), "")))
-                                .toList())));
+                                .toList(), complet)));
     }
 
     @Override

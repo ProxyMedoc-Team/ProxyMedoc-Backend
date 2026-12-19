@@ -3,6 +3,9 @@ package com.yowyob.proxymedoc.application.service;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -13,13 +16,17 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
-import com.yowyob.proxymedoc.application.port.out.ReservationRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.MouvementStockRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort.EtatMouvement;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
+import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.Medicament;
+import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.Stock;
+import com.yowyob.proxymedoc.domain.model.TypeMouvement;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -28,16 +35,20 @@ class CatalogueServiceTest {
 
     private MedicamentRepositoryPort medicaments;
     private StockRepositoryPort stocks;
-    private ReservationRepositoryPort reservations;
+    private MouvementStockRepositoryPort mouvements;
     private CatalogueService service;
 
     @BeforeEach
     void setUp() {
         medicaments = mock(MedicamentRepositoryPort.class);
         stocks = mock(StockRepositoryPort.class);
-        reservations = mock(ReservationRepositoryPort.class);
+        mouvements = mock(MouvementStockRepositoryPort.class);
         PharmacieRepositoryPort pharmacies = mock(PharmacieRepositoryPort.class);
-        service = new CatalogueService(medicaments, stocks, pharmacies, reservations, mock(StockageFichiersPort.class));
+        Notificateur notificateur = mock(Notificateur.class);
+        when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
+        service = new CatalogueService(medicaments, stocks, pharmacies, mock(StockageFichiersPort.class),
+                new GestionStock(stocks, mouvements, notificateur));
+        when(mouvements.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
         when(pharmacies.findById(any())).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(medicaments.save(any())).thenAnswer(inv -> {
             Medicament m = inv.getArgument(0);
@@ -53,14 +64,21 @@ class CatalogueServiceTest {
         Medicament fiche = new Medicament();
         fiche.setDenomination(" Doliprane ");
         fiche.setPharmacieId(999L);
+        when(stocks.appliquerMouvement(any(), eq(12), isNull())).thenReturn(Mono.just(new EtatMouvement(0, 12, 0, 0)));
+        when(stocks.findById(any())).thenReturn(Mono.just(stock(1, 77L, 10L, 12, 800)));
         var f = service.creer(pharmacien(2, 10L), fiche, 12, 800, null, null).block();
         assertThat(f.medicament().getPharmacieId()).isEqualTo(10L);
         assertThat(f.medicament().getDenomination()).isEqualTo("Doliprane");
         assertThat(f.pharmacieNom()).isEqualTo("Pharmacie 10");
         ArgumentCaptor<Stock> stock = ArgumentCaptor.forClass(Stock.class);
         verify(stocks).save(stock.capture());
-        assertThat(stock.getValue().getQuantiteDisponible()).isEqualTo(12);
+        // Le stock initial passe par un mouvement ENTREE historisé.
         assertThat(stock.getValue().getPrixUnitaire()).isEqualTo(800);
+        ArgumentCaptor<MouvementStock> mv = ArgumentCaptor.forClass(MouvementStock.class);
+        verify(mouvements).save(mv.capture());
+        assertThat(mv.getValue().getType()).isEqualTo(TypeMouvement.ENTREE);
+        assertThat(mv.getValue().getQuantite()).isEqualTo(12);
+        assertThat(mv.getValue().getAuteurId()).isEqualTo(2L);
     }
 
     @Test
@@ -83,24 +101,33 @@ class CatalogueServiceTest {
     }
 
     @Test
-    void retirerGardeLaFicheSiDesReservationsYFontReference() {
+    void retirerDesactiveLOffreSansRienSupprimer() {
         when(stocks.findByMedicamentIdAndPharmacieId(5L, 10L)).thenReturn(Mono.just(stock(1, 5L, 10L, 3, 100)));
-        when(stocks.delete(any())).thenReturn(Mono.empty());
-        when(reservations.existsByMedicamentId(5L)).thenReturn(Mono.just(true));
         service.retirer(pharmacien(2, 10L), 5L).block();
-        verify(stocks).delete(any());
+        ArgumentCaptor<Stock> stock = ArgumentCaptor.forClass(Stock.class);
+        verify(stocks).save(stock.capture());
+        assertThat(stock.getValue().estActive()).isFalse();
         verify(medicaments, never()).delete(any());
     }
 
     @Test
-    void retirerRefuseUnStockEncoreReserve() {
-        Stock bloque = stock(1, 5L, 10L, 3, 100);
-        bloque.setQuantiteBloquee(2);
-        when(stocks.findByMedicamentIdAndPharmacieId(5L, 10L)).thenReturn(Mono.just(bloque));
-        StepVerifier.create(service.retirer(pharmacien(2, 10L), 5L))
-                .expectErrorMatches(e -> e.getMessage().contains("réservations actives"))
-                .verify();
-        verify(stocks, never()).delete(any());
+    void lAncienneRouteDeStockFaitUnInventaireRefuseSousLeStockReserve() {
+        Stock s = stock(1, 5L, 10L, 5, 100);
+        s.setQuantiteBloquee(3);
+        when(stocks.findByMedicamentIdAndPharmacieId(5L, 10L)).thenReturn(Mono.just(s));
+        when(stocks.appliquerMouvement(eq(1L), isNull(), eq(2))).thenReturn(Mono.empty());
+        StepVerifier.create(service.majStock(pharmacien(2, 10L), 5L, 2, null, null))
+                .expectError(TransitionInterditeException.class).verify();
+        verify(mouvements, never()).save(any());
+    }
+
+    @Test
+    void lAncienneRouteDeStockSansQuantiteNeFaitAucunMouvement() {
+        when(stocks.findByMedicamentIdAndPharmacieId(5L, 10L)).thenReturn(Mono.just(stock(1, 5L, 10L, 5, 100)));
+        Stock s = service.majStock(pharmacien(2, 10L), 5L, null, 1250, 4).block();
+        assertThat(s.getPrixUnitaire()).isEqualTo(1250);
+        assertThat(s.getSeuilAlerte()).isEqualTo(4);
+        verify(stocks, never()).appliquerMouvement(any(), any(), any());
     }
 
     @Test
