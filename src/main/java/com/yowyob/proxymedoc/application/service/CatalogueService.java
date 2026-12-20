@@ -207,15 +207,12 @@ public class CatalogueService implements CatalogueUseCase {
     }
 
     private static Mono<Long> pharmacieDe(Utilisateur user) {
-        if (user != null && user.getRole() == Role.PHARMACIE && user.getPharmacieId() != null) {
-            return Mono.just(user.getPharmacieId());
-        }
-        return Mono.error(new AccesRefuseException("Réservé aux pharmaciens rattachés à une pharmacie"));
+        return ControleAcces.exigerOfficine(user, "gérer le catalogue");
     }
 
+    /** IDN-07 : le médicament d'une autre officine répond 404 (refus journalisé). */
     private static Mono<Medicament> verifierProprietaire(Utilisateur user, Medicament m) {
-        return pharmacieDe(user).flatMap(pharmacieId -> Objects.equals(pharmacieId, m.getPharmacieId())
-                ? Mono.just(m)
-                : Mono.error(new AccesRefuseException("Ce médicament n'appartient pas au catalogue de votre pharmacie")));
+        return pharmacieDe(user).flatMap(pharmacieId -> ControleAcces.exigerAcces(Mono.just(m), user,
+                (u, med) -> Objects.equals(pharmacieId, med.getPharmacieId()), "modifier le catalogue", "Médicament"));
     }
 }

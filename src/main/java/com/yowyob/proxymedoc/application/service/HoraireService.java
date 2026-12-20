@@ -103,9 +103,9 @@ public class HoraireService implements HorairesUseCase {
     @Override
     @Transactional
     public Mono<Void> supprimerException(Utilisateur pharmacien, Long id) {
-        return OffreService.pharmacieDe(pharmacien).flatMap(pharmacieId -> horaires.exceptionParId(id)
-                .filter(e -> Objects.equals(e.getPharmacieId(), pharmacieId))
-                .switchIfEmpty(Mono.error(new IntrouvableException("Exception introuvable")))
+        return OffreService.pharmacieDe(pharmacien).flatMap(pharmacieId -> ControleAcces.exigerAcces(
+                        horaires.exceptionParId(id), pharmacien, (u, e) -> Objects.equals(e.getPharmacieId(), pharmacieId),
+                        "supprimer une exception d'horaires", "Exception")
                 .flatMap(horaires::supprimer));
     }
 
@@ -183,9 +183,9 @@ public class HoraireService implements HorairesUseCase {
     @Override
     @Transactional
     public Mono<Garde> annulerGarde(Utilisateur pharmacien, Long id) {
-        return OffreService.pharmacieDe(pharmacien).flatMap(pharmacieId -> gardes.findById(id)
-                .filter(g -> Objects.equals(g.getPharmacieId(), pharmacieId))
-                .switchIfEmpty(Mono.error(new IntrouvableException("Garde introuvable")))
+        return OffreService.pharmacieDe(pharmacien).flatMap(pharmacieId -> ControleAcces.exigerAcces(
+                        gardes.findById(id), pharmacien, (u, g) -> Objects.equals(g.getPharmacieId(), pharmacieId),
+                        "annuler une garde", "Garde")
                 .flatMap(g -> {
                     g.verifierAnnulable(CalculOuverture.maintenant());
                     return changer(g, StatutGarde.ANNULEE, null, pharmacien.getId());
@@ -252,10 +252,8 @@ public class HoraireService implements HorairesUseCase {
     // ------------------------------------------------------------------ outils
 
     private Mono<Garde> trouverPourAdmin(Utilisateur admin, Long id) {
-        if (admin == null || !admin.estAdmin()) {
-            return Mono.error(new AccesRefuseException("Réservé aux administrateurs"));
-        }
-        return gardes.findById(id).switchIfEmpty(Mono.error(new IntrouvableException("Garde introuvable")));
+        return ControleAcces.exigerAdmin(admin, "décider d'une garde")
+                .then(Mono.defer(() -> gardes.findById(id).switchIfEmpty(Mono.error(new IntrouvableException("Garde introuvable")))));
     }
 
     /** Changement conditionnel : si un autre a décidé entre-temps, 409. */

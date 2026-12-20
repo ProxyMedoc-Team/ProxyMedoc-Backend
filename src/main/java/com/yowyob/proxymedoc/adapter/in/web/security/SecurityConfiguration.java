@@ -30,6 +30,8 @@ public class SecurityConfiguration {
 
     private static final String PATIENT = "PATIENT";
     private static final String PHARMACIE = "PHARMACIE";
+    /** IDN-06 : rôle dans l'officine du contexte actif, ajouté à PHARMACIE (titulaire ou préparateur). */
+    private static final String TITULAIRE = "TITULAIRE";
     private static final String ADMIN = "ADMIN";
     private static final String MEDECIN = "MEDECIN";
 
@@ -44,7 +46,9 @@ public class SecurityConfiguration {
                 })
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((ex, err) -> erreur(ex, HttpStatus.UNAUTHORIZED, "Authentification requise"))
-                        .accessDeniedHandler((ex, err) -> erreur(ex, HttpStatus.FORBIDDEN, "Accès refusé")))
+                        // IDN-07 : les refus sur le rôle (règles ci-dessous) sont journalisés eux aussi.
+                        .accessDeniedHandler((ex, err) -> JournalAcces.refus(ex, "403-role", "rôle insuffisant pour cette route")
+                                .then(erreur(ex, HttpStatus.FORBIDDEN, "Accès refusé"))))
                 .authorizeExchange(a -> a
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .pathMatchers("/actuator/health/**", "/actuator/info").permitAll()
@@ -57,12 +61,20 @@ public class SecurityConfiguration {
                         // Ordonnances (données médicales) : jamais servies en statique, seulement via
                         // GET /api/ordonnances/{id}/fichier qui vérifie le patient / la pharmacie.
                         .pathMatchers("/uploads/ordonnances/**").denyAll()
+                        // Pièces des habilitations (IDN-04) : jamais en accès direct, seulement via
+                        // /api/admin/habilitations/{id}/pieces/{n}.
+                        .pathMatchers("/uploads/habilitations/**").denyAll()
                         // Documents légaux des pharmacies : admin uniquement.
                         .pathMatchers(HttpMethod.GET, "/uploads/pharmacies/documents/**").hasRole(ADMIN)
                         .pathMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                         // --- Pharmacies ---
+                        // Profil de l'officine : le préparateur le lit, seul le titulaire le modifie (IDN-06).
+                        .pathMatchers(HttpMethod.PUT, "/api/pharmacies/me", "/api/pharmacies/me/**").hasRole(TITULAIRE)
                         .pathMatchers("/api/pharmacies/me", "/api/pharmacies/me/**").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.PATCH, "/api/pharmacies/*/status").hasRole(ADMIN)
+                        // PHA-01 : un patient demande l'ouverture d'une officine ; il suit ses demandes.
+                        .pathMatchers(HttpMethod.POST, "/api/pharmacies").hasRole(PATIENT)
+                        .pathMatchers(HttpMethod.GET, "/api/pharmacies/mes-demandes").authenticated()
                         .pathMatchers(HttpMethod.GET, "/api/pharmacies", "/api/pharmacies/**").permitAll()
                         // --- Géocodage (Cameroun) : utilisé aussi avant connexion ---
                         .pathMatchers(HttpMethod.GET, "/api/geo/**").permitAll()
@@ -73,6 +85,12 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.POST, "/api/medicaments", "/api/medicaments/with-files").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.PUT, "/api/medicaments/*").hasAnyRole(PHARMACIE, ADMIN)
                         // --- Bloc 2 : espace officine (offres, stock, horaires, gardes) et recherche publique ---
+                        // IDN-06 : personnel, horaires et gardes réservés au titulaire (lecture ouverte au préparateur).
+                        .pathMatchers("/api/officine/personnel", "/api/officine/personnel/**").hasRole(TITULAIRE)
+                        .pathMatchers(HttpMethod.PUT, "/api/officine/horaires").hasRole(TITULAIRE)
+                        .pathMatchers(HttpMethod.POST, "/api/officine/horaires/**", "/api/officine/gardes",
+                                "/api/officine/gardes/**").hasRole(TITULAIRE)
+                        .pathMatchers(HttpMethod.DELETE, "/api/officine/horaires/**").hasRole(TITULAIRE)
                         .pathMatchers("/api/officine", "/api/officine/**").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.GET, "/api/recherche").permitAll()
                         // --- Parcours patient ---
@@ -80,7 +98,7 @@ public class SecurityConfiguration {
                         .hasRole(PATIENT)
                         .pathMatchers(HttpMethod.POST, "/api/ordonnances-papier/*/verification",
                                 "/api/ordonnances/*/verification", "/api/ordonnances-papier/*/transcription",
-                                "/api/ordonnances/*/transcription").hasRole(PHARMACIE)
+                                "/api/ordonnances/*/transcription").hasRole(TITULAIRE)
                         // --- Ordonnances numériques (bloc 3) : rôle requis, puis contrôle par objet
                         // dans le cas d'usage (auteur, patient, officine destinataire ; sinon 404).
                         .pathMatchers(HttpMethod.POST, "/api/prescriptions", "/api/prescriptions/*/emettre",
@@ -91,7 +109,10 @@ public class SecurityConfiguration {
                                 "/api/prescriptions/*/partages/transferer").hasRole(PATIENT)
                         .pathMatchers(HttpMethod.DELETE, "/api/prescriptions/*/partages/actif").hasRole(PATIENT)
                         .pathMatchers(HttpMethod.GET, "/api/prescriptions", "/api/prescriptions/*")
-                        .hasAnyRole(PATIENT, MEDECIN, PHARMACIE)
+                        .hasAnyRole(PATIENT, MEDECIN, TITULAIRE)
+                        // --- Comptes (bloc 1) : profil patient, habilitations des professionnels ---
+                        .pathMatchers("/api/patients/me").hasRole(PATIENT)
+                        .pathMatchers(HttpMethod.POST, "/api/habilitations").hasAnyRole(MEDECIN, TITULAIRE)
                         // --- Administration ---
                         .pathMatchers("/api/admin/**").hasRole(ADMIN)
                         // Tout le reste : connecté (contrôle du propriétaire dans les cas d'usage)

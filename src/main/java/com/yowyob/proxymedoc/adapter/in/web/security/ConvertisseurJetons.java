@@ -84,9 +84,21 @@ public class ConvertisseurJetons implements Converter<Jwt, Mono<AbstractAuthenti
                     Identite identite = resolu.identite();
                     Utilisateur u = resolu.utilisateur();
                     SessionUtilisateur session = new SessionUtilisateur(identite.subject(), identite.email(), u, jwt.getTokenValue());
-                    return new JetonAuthentifie(session, u == null || u.getRole() == null
-                            ? List.of()
-                            : List.of(new SimpleGrantedAuthority("ROLE_" + u.getRole().name())));
+                    return new JetonAuthentifie(session, autorites(u));
                 });
+    }
+
+    /**
+     * Rôle du contexte actif (IDN-08) ; dans une officine, s'y ajoute le rôle dans l'officine
+     * (ROLE_TITULAIRE ou ROLE_PREPARATEUR, IDN-06) pour les routes réservées au titulaire.
+     */
+    public static List<SimpleGrantedAuthority> autorites(Utilisateur u) {
+        if (u == null || u.getRole() == null) {
+            return List.of();
+        }
+        SimpleGrantedAuthority role = new SimpleGrantedAuthority("ROLE_" + u.getRole().name());
+        return u.roleOfficine() == null
+                ? List.of(role)
+                : List.of(role, new SimpleGrantedAuthority("ROLE_" + u.roleOfficine().name()));
     }
 }

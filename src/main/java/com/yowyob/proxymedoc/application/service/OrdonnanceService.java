@@ -85,7 +85,8 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     public Flux<OrdonnanceDetaillee> lister(Utilisateur user) {
         Flux<Ordonnance> liste;
         if (user != null && user.getRole() == Role.PHARMACIE && user.getPharmacieId() != null) {
-            liste = ordonnances.findByPharmacieId(user.getPharmacieId());
+            // Préparateur : aucune ordonnance (IDN-06).
+            liste = user.estTitulaire() ? ordonnances.findByPharmacieId(user.getPharmacieId()) : Flux.empty();
         } else if (user != null && user.estPatient()) {
             liste = ordonnances.findByPatientId(user.getId());
         } else {
@@ -150,9 +151,8 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     }
 
     private Mono<Ordonnance> trouverVisible(Long id, Utilisateur user) {
-        return ordonnances.findById(id)
-                .filter(o -> o.estVisiblePar(user))
-                .switchIfEmpty(Mono.error(new IntrouvableException("Ordonnance introuvable")));
+        return ControleAcces.exigerAcces(ordonnances.findById(id), user, (u, o) -> o.estVisiblePar(u),
+                "consulter une ordonnance", "Ordonnance");
     }
 
     private Flux<OrdonnanceDetaillee> detailler(List<Ordonnance> liste) {

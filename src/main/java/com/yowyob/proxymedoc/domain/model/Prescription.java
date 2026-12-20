@@ -142,7 +142,9 @@ public class Prescription {
         if (estDuPatient(user)) {
             return !estBrouillon();
         }
-        return user != null && user.getRole() == Role.PHARMACIE && partageActifVersSonOfficine && estActive(aujourdHui);
+        // Côté officine, seul le titulaire lit l'ordonnance (IDN-06 : le préparateur n'y a pas accès).
+        return user != null && user.getRole() == Role.PHARMACIE && user.estTitulaire() && partageActifVersSonOfficine
+                && estActive(aujourdHui);
     }
 
     /** ORD-01 : seul le brouillon est modifiable, par son auteur. */

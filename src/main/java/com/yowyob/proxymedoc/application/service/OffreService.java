@@ -199,14 +199,13 @@ public class OffreService implements OffresUseCase {
                 });
     }
 
+    /** IDN-07 : l'offre d'une autre officine répond 404 (refus journalisé). */
     private Mono<OffreDetaillee> offreDe(Utilisateur pharmacien, Long medicamentId) {
-        return pharmacieDe(pharmacien).flatMap(pharmacieId -> medicaments.findById(medicamentId)
-                .switchIfEmpty(Mono.error(new IntrouvableException("Offre introuvable")))
-                .flatMap(m -> Objects.equals(m.getPharmacieId(), pharmacieId)
-                        ? stocks.findByMedicamentIdAndPharmacieId(m.getId(), pharmacieId)
-                                .switchIfEmpty(Mono.defer(() -> stocks.save(Stock.nouveau(m.getId(), pharmacieId))))
-                                .map(s -> new OffreDetaillee(m, s))
-                        : Mono.error(new AccesRefuseException("Cette offre n'appartient pas à votre officine"))));
+        return pharmacieDe(pharmacien).flatMap(pharmacieId -> ControleAcces.exigerAcces(medicaments.findById(medicamentId),
+                        pharmacien, (u, m) -> Objects.equals(m.getPharmacieId(), pharmacieId), "gérer une offre", "Offre")
+                .flatMap(m -> stocks.findByMedicamentIdAndPharmacieId(m.getId(), pharmacieId)
+                        .switchIfEmpty(Mono.defer(() -> stocks.save(Stock.nouveau(m.getId(), pharmacieId))))
+                        .map(s -> new OffreDetaillee(m, s))));
     }
 
     static boolean aReapprovisionner(Stock s) {
@@ -237,10 +236,8 @@ public class OffreService implements OffresUseCase {
         }
     }
 
+    /** Officine du pharmacien (IDN-07 : membre actif d'une officine), sinon 403. */
     static Mono<Long> pharmacieDe(Utilisateur user) {
-        if (user != null && user.getRole() == Role.PHARMACIE && user.getPharmacieId() != null) {
-            return Mono.just(user.getPharmacieId());
-        }
-        return Mono.error(new AccesRefuseException("Réservé aux pharmaciens rattachés à une pharmacie"));
+        return ControleAcces.exigerOfficine(user, "gérer l'officine");
     }
 }

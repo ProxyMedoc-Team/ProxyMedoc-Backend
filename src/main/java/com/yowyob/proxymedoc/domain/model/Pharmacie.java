@@ -41,6 +41,12 @@ public class Pharmacie {
     private Integer scoreIa;
     private String contact;
     private LocalDateTime dateCreation;
+    /** PHA-02 : dernière décision d'agrément (motif d'un rejet ou d'une suspension, date, administrateur). */
+    private String motifStatut;
+    private LocalDateTime statutMajLe;
+    private Long statutMajPar;
+    /** PHA-01 : compte qui a demandé l'ouverture ; il devient titulaire quand l'officine est validée. */
+    private Long demandeurId;
 
     /** Seules les pharmacies validées sont publiques ; l'admin voit tout, un pharmacien voit la sienne. */
     public boolean estVisiblePar(Utilisateur viewer) {
@@ -295,5 +301,37 @@ public class Pharmacie {
 
     public void setDateCreation(LocalDateTime dateCreation) {
         this.dateCreation = dateCreation;
+    }
+
+    public String getMotifStatut() {
+        return motifStatut;
+    }
+
+    public void setMotifStatut(String motifStatut) {
+        this.motifStatut = motifStatut;
+    }
+
+    public LocalDateTime getStatutMajLe() {
+        return statutMajLe;
+    }
+
+    public void setStatutMajLe(LocalDateTime statutMajLe) {
+        this.statutMajLe = statutMajLe;
+    }
+
+    public Long getStatutMajPar() {
+        return statutMajPar;
+    }
+
+    public void setStatutMajPar(Long statutMajPar) {
+        this.statutMajPar = statutMajPar;
+    }
+
+    public Long getDemandeurId() {
+        return demandeurId;
+    }
+
+    public void setDemandeurId(Long demandeurId) {
+        this.demandeurId = demandeurId;
     }
 }

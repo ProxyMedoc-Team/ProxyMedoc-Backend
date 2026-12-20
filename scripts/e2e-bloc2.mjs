@@ -72,7 +72,7 @@ verifier(r.s === 400, 'prix négatif refusé', r);
 r = await appel('POST', '/api/officine/offres', { jeton: patient, json: { denomination: 'X ' + run, prix: 5 } });
 verifier(r.s === 403, 'un patient ne crée pas d\'offre', r);
 r = await appel('PATCH', `/api/officine/offres/${medA}`, { jeton: ph2, json: { prix: 1 } });
-verifier(r.s === 403, 'une autre officine ne modifie pas l\'offre', r);
+verifier(r.s === 404, 'une autre officine ne modifie pas l\'offre (masquée, IDN-07)', r);
 // Même dénomination chez l'officine 2, moins chère : chaque officine a son catalogue et ses prix.
 r = await appel('POST', '/api/officine/offres', { jeton: ph2, json: { denomination: nomA, dosage: '500 mg', formeGalenique: 'gélule', prix: 1200, quantiteInitiale: 30 } });
 verifier(r.s === 201 && r.d.id !== medA, 'même produit dans une autre officine, à son propre prix', r);

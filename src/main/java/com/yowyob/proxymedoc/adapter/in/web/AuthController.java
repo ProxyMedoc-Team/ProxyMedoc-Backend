@@ -159,7 +159,8 @@ public class AuthController {
         return m;
     }
 
-    private static DemandeInscription demande(Map<String, String> c, FichierEnvoye agrement, FichierEnvoye rc,
+    /** Champs du formulaire d'inscription (aussi utilisé par la demande d'officine, PHA-01). */
+    static DemandeInscription demande(Map<String, String> c, FichierEnvoye agrement, FichierEnvoye rc,
                                               List<FichierEnvoye> photos) {
         String nom = c.getOrDefault("nom", c.get("name"));
         String telephone = c.get("phone");
@@ -173,7 +174,7 @@ public class AuthController {
                 agrement, rc, photos);
     }
 
-    private static Map<String, String> champs(MultiValueMap<String, Part> parts) {
+    static Map<String, String> champs(MultiValueMap<String, Part> parts) {
         Map<String, String> champs = new HashMap<>();
         parts.keySet().forEach(cle -> {
             String v = Multipart.texte(parts, cle);

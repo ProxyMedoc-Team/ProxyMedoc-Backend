@@ -8,6 +8,10 @@ import java.util.Map;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.http.HttpStatus;
+import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -37,9 +41,11 @@ public class PharmacieController {
     private final UtilisateurCourant courant;
     private final OffresUseCase offres;
     private final HorairesUseCase horaires;
+    private final ProfilsUseCase profils;
 
     public PharmacieController(PharmaciesUseCase pharmacies, RechercheOffresUseCase recherche, UtilisateurCourant courant,
-                               OffresUseCase offres, HorairesUseCase horaires) {
+                               OffresUseCase offres, HorairesUseCase horaires, ProfilsUseCase profils) {
+        this.profils = profils;
         this.offres = offres;
         this.horaires = horaires;
         this.pharmacies = pharmacies;
@@ -74,6 +80,49 @@ public class PharmacieController {
             return pharmacies.lister(viewer.orElse(null)).map(p -> Payloads.pharmacieDto(p, admin)).collectList()
                     .flatMap(l -> avecEtats(l, "id"));
         });
+    }
+
+    /**
+     * PHA-01 : un patient connecté demande l'ouverture d'une officine. Multipart : pharmacyName,
+     * latitude, longitude (au Cameroun), pharmacyPhone, licence, rue, quartier, ville, pointRepere,
+     * adresse, horaires, contact ; fichiers agrementMinsante et fichierRc (obligatoires),
+     * pharmacyImages (3 au plus). L'officine est EN_ATTENTE ; le demandeur en devient titulaire à la
+     * validation par l'administrateur.
+     */
+    @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    public Mono<Map<String, Object>> demanderOuverture(ServerWebExchange exchange) {
+        return exchange.getMultipartData().flatMap(parts -> Mono.zip(
+                        Multipart.fichier(parts, "agrementMinsante"),
+                        Multipart.fichier(parts, "fichierRc"),
+                        Multipart.fichiers(parts, "pharmacyImages"))
+                .flatMap(f -> {
+                    Map<String, String> champs = AuthController.champs(parts);
+                    champs.putIfAbsent("pharmacyName", champs.get("nomPharmacie"));
+                    champs.put("role", "pharmacie");
+                    var demande = AuthController.demande(champs, f.getT1(), f.getT2(), f.getT3());
+                    return courant.session().flatMap(session -> courant.requis()
+                            .flatMap(u -> profils.demanderOfficine(u, demande, session.jeton())));
+                }))
+                .map(PharmacieController::demandeOfficine);
+    }
+
+    /** PHA-01 : demandes d'ouverture du compte connecté, avec leur statut et le motif d'un rejet. */
+    @GetMapping("/mes-demandes")
+    public Mono<List<Map<String, Object>>> mesDemandes() {
+        return courant.requis().flatMap(profils::mesDemandesOfficine)
+                .map(l -> l.stream().map(PharmacieController::demandeOfficine).toList());
+    }
+
+    private static Map<String, Object> demandeOfficine(com.yowyob.proxymedoc.domain.model.Pharmacie p) {
+        Map<String, Object> m = Payloads.pharmacieDto(p, false);
+        m.put("ville", p.getVille());
+        m.put("quartier", p.getQuartier());
+        m.put("motifStatut", p.getMotifStatut());
+        m.put("statutMajLe", p.getStatutMajLe());
+        m.put("dateCreation", p.getDateCreation());
+        m.put("documentsFournis", p.getAgrementMinsante() != null && p.getFichierRc() != null);
+        return m;
     }
 
     @GetMapping("/validated")
@@ -137,10 +186,14 @@ public class PharmacieController {
                 });
     }
 
-    /** Admin : {"statut": "VALIDEE|SUSPENDUE|REJETEE|EN_ATTENTE", "motif": "..."}. */
+    /**
+     * Admin, ancienne route : {"statut": "VALIDEE|SUSPENDUE|REJETEE", "motif": "..."}. Mêmes règles que
+     * /api/admin/pharmacies/{id}/valider|rejeter|suspendre|rouvrir, mais le motif reste facultatif.
+     */
     @PatchMapping("/{id}/status")
     public Mono<Map<String, Object>> changerStatut(@PathVariable Long id, @Valid @RequestBody StatutRequest requete) {
-        return pharmacies.changerStatut(id, requete.statut(), requete.motif())
+        return courant.requis()
+                .flatMap(admin -> pharmacies.changerStatut(admin, id, requete.statut(), requete.motif()))
                 .flatMap(pharmacies::detaillerComplet)
                 .flatMap(d -> avecEtat(d.pharmacie().getId(), Payloads.pharmacie(d)))
                 .map(m -> Payloads.succes("Statut mis à jour", "pharmacy", m));

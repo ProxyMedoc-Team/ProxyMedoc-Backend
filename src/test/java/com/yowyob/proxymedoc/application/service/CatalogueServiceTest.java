@@ -90,7 +90,8 @@ class CatalogueServiceTest {
     @Test
     void unPharmacienNeModifiePasLeCatalogueDUnAutre() {
         StepVerifier.create(service.modifier(pharmacien(3, 99L), 5L, new Medicament()))
-                .expectError(AccesRefuseException.class).verify();
+                // IDN-07 : l'objet d'un tiers est masqué (404), on ne révèle pas qu'il existe.
+                .expectError(com.yowyob.proxymedoc.domain.exception.RessourceMasqueeException.class).verify();
     }
 
     @Test

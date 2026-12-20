@@ -83,7 +83,8 @@ class OffreServiceTest {
     @Test
     void unPharmacienNeTouchePasLOffreDUneAutreOfficine() {
         StepVerifier.create(service.modifier(pharmacien(3, 99L), 5L, new ModificationOffre(100L, null, null, null)))
-                .expectError(AccesRefuseException.class).verify();
+                // IDN-07 : l'offre d'une autre officine est masquée (404).
+                .expectError(com.yowyob.proxymedoc.domain.exception.RessourceMasqueeException.class).verify();
         StepVerifier.create(service.desactiver(patient(1), 5L)).expectError(AccesRefuseException.class).verify();
     }
 

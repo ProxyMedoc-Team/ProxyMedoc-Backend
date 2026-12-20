@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import com.yowyob.proxymedoc.domain.model.Habilitation;
+import com.yowyob.proxymedoc.application.port.in.HabilitationsUseCase.HabilitationDetaillee;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -71,6 +73,11 @@ final class Payloads {
         m.put("horaires", p.getHoraires());
         m.put("garde", Boolean.TRUE.equals(p.getEstDeGarde()));
         m.put("statut", statut(p.getStatut()));
+        if (d.complet()) {
+            // PHA-02 : l'officine (et l'admin) voit pourquoi elle a été rejetée ou suspendue.
+            m.put("motifStatut", p.getMotifStatut());
+            m.put("statutMajLe", p.getStatutMajLe());
+        }
         m.put("score_ia", p.getScoreIa() != null ? p.getScoreIa() : 0);
         m.put("latitude", p.getLatitude());
         m.put("longitude", p.getLongitude());
@@ -140,6 +147,14 @@ final class Payloads {
         m.put("photo3Url", p.getPhoto3Url());
         m.put("fichierRc", admin ? p.getFichierRc() : null);
         m.put("agrementMinsante", admin ? p.getAgrementMinsante() : null);
+        if (admin) {
+            m.put("motifStatut", p.getMotifStatut());
+            m.put("statutMajLe", p.getStatutMajLe());
+            m.put("statutMajPar", p.getStatutMajPar());
+            m.put("dateCreation", p.getDateCreation());
+            m.put("ville", p.getVille());
+            m.put("quartier", p.getQuartier());
+        }
         return m;
     }
 
@@ -311,6 +326,53 @@ final class Payloads {
         String nom = u.nomAffiche();
         m.put("name", nom == null || nom.isBlank() ? "Utilisateur" : nom);
         m.put("email", u.getEmail());
+        // IDN-06/08 : officine du contexte actif et rôle qu'on y tient (titulaire ou préparateur).
+        m.put("pharmacieId", u.getPharmacieId());
+        m.put("roleOfficine", u.roleOfficine() == null ? null : u.roleOfficine().name().toLowerCase(Locale.ROOT));
+        return m;
+    }
+
+    /** IDN-06 : une ligne du personnel de l'officine. */
+    static Map<String, Object> membre(com.yowyob.proxymedoc.application.port.in.PersonnelUseCase.Membre x) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        com.yowyob.proxymedoc.domain.model.MembreOfficine mo = x.membre();
+        Utilisateur c = x.compte();
+        m.put("id", x.id());
+        m.put("utilisateurId", c != null ? c.getId() : null);
+        m.put("nom", c != null ? c.nomAffiche() : null);
+        m.put("email", c != null ? c.getEmail() : mo != null ? mo.getEmail() : null);
+        m.put("telephone", c != null ? c.getTelephone() : null);
+        m.put("role", x.role().name());
+        m.put("statut", x.statut().name());
+        m.put("fondateur", x.fondateur());
+        m.put("dateInvitation", mo != null ? mo.getDateInvitation() : null);
+        m.put("dateReponse", mo != null ? mo.getDateReponse() : null);
+        return m;
+    }
+
+    /** IDN-06 : une invitation reçue. */
+    static Map<String, Object> invitation(com.yowyob.proxymedoc.application.port.in.PersonnelUseCase.Invitation i) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        com.yowyob.proxymedoc.domain.model.MembreOfficine mo = i.membre();
+        m.put("id", mo.getId());
+        m.put("pharmacieId", mo.getPharmacieId());
+        m.put("pharmacieNom", i.pharmacieNom());
+        m.put("role", mo.getRole().name());
+        m.put("statut", mo.getStatut().name());
+        m.put("dateInvitation", mo.getDateInvitation());
+        m.put("dateReponse", mo.getDateReponse());
+        return m;
+    }
+
+    /** IDN-08 : un contexte du compte. */
+    static Map<String, Object> contexte(com.yowyob.proxymedoc.application.port.in.ContextesUseCase.Contexte c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("role", c.role().name().toLowerCase(Locale.ROOT));
+        m.put("pharmacieId", c.pharmacieId());
+        m.put("pharmacieNom", c.pharmacieNom());
+        m.put("statutPharmacie", c.statutPharmacie() == null ? null : c.statutPharmacie().name());
+        m.put("roleOfficine", c.roleOfficine() == null ? null : c.roleOfficine().name().toLowerCase(Locale.ROOT));
+        m.put("actif", c.actif());
         return m;
     }
 
@@ -502,5 +564,47 @@ final class Payloads {
 
     static List<Map<String, Object>> offres(List<OffreClassee> liste) {
         return liste.stream().map(Payloads::offre).toList();
+    }
+
+    /**
+     * IDN-04/05. Le titulaire voit sa demande ; l'admin voit en plus le demandeur et les liens vers
+     * les pièces (servies uniquement par /api/admin/habilitations/{id}/pieces/{n}).
+     */
+    static Map<String, Object> habilitation(Habilitation h, Utilisateur titulaire, boolean admin) {
+        java.time.LocalDate aujourdHui = com.yowyob.proxymedoc.domain.service.CalculOuverture.maintenant().toLocalDate();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", h.getId());
+        m.put("type", h.getType() != null ? h.getType().name() : null);
+        m.put("numero", h.getNumero());
+        m.put("statut", h.getStatut() != null ? h.statutEffectif(aujourdHui).name() : null);
+        m.put("valide", h.estValide(aujourdHui));
+        m.put("motif", h.getMotif());
+        m.put("dateExpiration", h.getDateExpiration());
+        m.put("dateDemande", h.getDateDemande());
+        m.put("dateDecision", h.getDateDecision());
+        m.put("nombrePieces", h.references().size());
+        if (admin) {
+            List<String> liens = new java.util.ArrayList<>();
+            for (int n = 1; n <= h.references().size(); n++) {
+                liens.add("/api/admin/habilitations/" + h.getId() + "/pieces/" + n);
+            }
+            m.put("pieces", liens);
+            m.put("decidePar", h.getDecidePar());
+            if (titulaire != null) {
+                Map<String, Object> t = new LinkedHashMap<>();
+                t.put("id", titulaire.getId());
+                t.put("nom", titulaire.nomAffiche());
+                t.put("email", titulaire.getEmail());
+                t.put("telephone", titulaire.getTelephone());
+                t.put("role", titulaire.getRole() != null ? titulaire.getRole().name().toLowerCase(Locale.ROOT) : null);
+                t.put("pharmacieId", titulaire.getPharmacieId());
+                m.put("titulaire", t);
+            }
+        }
+        return m;
+    }
+
+    static Map<String, Object> habilitation(HabilitationDetaillee d) {
+        return habilitation(d.habilitation(), d.titulaire(), true);
     }
 }

@@ -69,6 +69,7 @@ class PersistancePostgresTest {
     @Autowired private StockRepositoryPort stocks;
     @Autowired private ReservationRepositoryPort reservations;
     @Autowired private OrdonnanceRepositoryPort ordonnances;
+    @Autowired private com.yowyob.proxymedoc.application.port.out.MembreOfficineRepositoryPort membres;
 
     private Pharmacie officine;
     private Utilisateur client;
@@ -203,5 +204,52 @@ class PersistancePostgresTest {
         stocks.save(relu).block();
         assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
         assertThat(relire().quantiteBloquee()).isZero();
+    }
+
+    /** IDN-06 : invitation, acceptation conditionnelle (une seule réponse gagne), unicité, retrait. */
+    @Test
+    void lePersonnelDOfficineSePersisteEtNAcceptQuUneReponse() {
+        var maintenant = java.time.LocalDateTime.now();
+        var m = membres.save(com.yowyob.proxymedoc.domain.model.MembreOfficine.inviter(officine.getId(), client.getEmail(),
+                null, null, maintenant)).block();
+        assertThat(m.getId()).isNotNull();
+        assertThat(membres.invitationsPour(client.getId(), client.getEmail()).collectList().block()).hasSize(1);
+        // Une seconde invitation en cours pour le même email : refusée par l'index unique.
+        assertThatThrownBy(() -> membres.save(com.yowyob.proxymedoc.domain.model.MembreOfficine.inviter(officine.getId(),
+                client.getEmail(), null, null, maintenant)).block())
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+
+        var INVITE = com.yowyob.proxymedoc.domain.model.StatutMembre.INVITE;
+        var ACTIF = com.yowyob.proxymedoc.domain.model.StatutMembre.ACTIF;
+        var REFUSE = com.yowyob.proxymedoc.domain.model.StatutMembre.REFUSE;
+        var RETIRE = com.yowyob.proxymedoc.domain.model.StatutMembre.RETIRE;
+        assertThat(membres.changerStatut(m.getId(), INVITE, ACTIF, client.getId(), null, maintenant).block()).isTrue();
+        assertThat(membres.changerStatut(m.getId(), INVITE, REFUSE, client.getId(), null, maintenant).block()).isFalse();
+        var actif = membres.actif(client.getId(), officine.getId()).block();
+        assertThat(actif.getStatut()).isEqualTo(ACTIF);
+        assertThat(actif.getUtilisateurId()).isEqualTo(client.getId());
+        assertThat(actif.getDateReponse()).isNotNull();
+        assertThat(membres.utilisateursActifs(officine.getId()).collectList().block()).containsExactly(client.getId());
+
+        assertThat(membres.changerStatut(m.getId(), ACTIF, RETIRE, null, client.getId(), maintenant).block()).isTrue();
+        var retire = membres.findById(m.getId()).block();
+        assertThat(retire.getStatut()).isEqualTo(RETIRE);
+        assertThat(retire.getRetirePar()).isEqualTo(client.getId());
+        assertThat(retire.getDateRetrait()).isNotNull();
+        assertThat(retire.getUtilisateurId()).isEqualTo(client.getId());
+        assertThat(membres.actif(client.getId(), officine.getId()).block()).isNull();
+    }
+
+    /** IDN-08 : une vue en contexte s'enregistre avec le rôle et l'officine du compte, jamais ceux du contexte. */
+    @Test
+    void uneVueEnContexteNEcrasePasLeRoleDuCompte() {
+        Utilisateur vue = client.enContexte(com.yowyob.proxymedoc.domain.model.Role.PHARMACIE, officine.getId(),
+                com.yowyob.proxymedoc.domain.model.RoleOfficine.PREPARATEUR);
+        vue.setContexteActif("OFFICINE:" + officine.getId());
+        utilisateurs.save(vue).block();
+        Utilisateur relu = utilisateurs.findById(client.getId()).block();
+        assertThat(relu.getRole()).isEqualTo(com.yowyob.proxymedoc.domain.model.Role.PATIENT);
+        assertThat(relu.getPharmacieId()).isNull();
+        assertThat(relu.getContexteActif()).isEqualTo("OFFICINE:" + officine.getId());
     }
 }

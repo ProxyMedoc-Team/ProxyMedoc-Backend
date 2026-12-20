@@ -1,5 +1,11 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
+import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
+import com.yowyob.proxymedoc.domain.model.DecisionAgrement;
+import com.yowyob.proxymedoc.domain.model.Pagination;
+import com.yowyob.proxymedoc.application.port.in.Page;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -38,10 +44,13 @@ public class PharmacieService implements PharmaciesUseCase {
     private final StockageFichiersPort fichiers;
     private final CartographiePort cartographie;
     private final Notificateur notificateur;
+    private final UtilisateurRepositoryPort utilisateurs;
 
     public PharmacieService(PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks,
                             MedicamentRepositoryPort medicaments, StockageFichiersPort fichiers,
-                            CartographiePort cartographie, Notificateur notificateur) {
+                            CartographiePort cartographie, Notificateur notificateur,
+                            UtilisateurRepositoryPort utilisateurs) {
+        this.utilisateurs = utilisateurs;
         this.pharmacies = pharmacies;
         this.stocks = stocks;
         this.medicaments = medicaments;
@@ -62,9 +71,8 @@ public class PharmacieService implements PharmaciesUseCase {
 
     @Override
     public Mono<Pharmacie> trouverVisible(Long id, Utilisateur viewer) {
-        return pharmacies.findById(id)
-                .filter(p -> p.estVisiblePar(viewer))
-                .switchIfEmpty(Mono.error(new IntrouvableException("Pharmacie introuvable")));
+        return ControleAcces.exigerAcces(pharmacies.findById(id), viewer, (u, p) -> p.estVisiblePar(u),
+                "consulter la pharmacie", "Pharmacie");
     }
 
     @Override
@@ -100,31 +108,93 @@ public class PharmacieService implements PharmaciesUseCase {
     }
 
     @Override
+    public Mono<Page<Pharmacie>> parStatut(StatutPharmacie statut, Pagination pagination) {
+        return pharmacies.parStatut(statut, pagination);
+    }
+
+    @Override
     @Transactional
-    public Mono<Pharmacie> changerStatut(Long id, String statut, String motif) {
-        StatutPharmacie nouveau;
+    public Mono<Pharmacie> deciderAgrement(Utilisateur admin, Long id, DecisionAgrement decision, String motif) {
+        String m;
         try {
-            nouveau = StatutPharmacie.valueOf(statut == null ? "" : statut.trim().toUpperCase(Locale.ROOT));
+            m = decision.verifierMotif(motif, true);
+        } catch (IllegalArgumentException e) {
+            return Mono.error(e);
+        }
+        return pharmacies.findById(id)
+                .switchIfEmpty(Mono.error(new IntrouvableException("Pharmacie introuvable")))
+                .flatMap(p -> appliquer(admin, p, decision, m));
+    }
+
+    @Override
+    @Transactional
+    public Mono<Pharmacie> changerStatut(Utilisateur admin, Long id, String statut, String motif) {
+        StatutPharmacie cible;
+        try {
+            cible = StatutPharmacie.valueOf(statut == null ? "" : statut.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             return Mono.error(new IllegalArgumentException("Statut invalide"));
         }
         return pharmacies.findById(id)
                 .switchIfEmpty(Mono.error(new IntrouvableException("Pharmacie introuvable")))
                 .flatMap(p -> {
-                    p.setStatut(nouveau);
-                    return pharmacies.save(p);
-                })
-                .flatMap(saved -> notificateur.notifierPharmacie(saved.getId(), TypeNotification.COMPTE,
-                        messageStatut(saved, motif)).thenReturn(saved));
+                    // Ancienne interface : la décision se déduit du statut demandé ; le motif reste facultatif.
+                    DecisionAgrement decision = DecisionAgrement.pourStatut(p.getStatut(), cible);
+                    return appliquer(admin, p, decision, decision.verifierMotif(motif, false));
+                });
     }
 
-    private static String messageStatut(Pharmacie p, String motif) {
-        String suffixe = motif == null || motif.isBlank() ? "" : " Motif : " + motif.trim();
-        return switch (p.getStatut()) {
-            case VALIDEE -> "Votre pharmacie « " + p.getNom() + " » a été validée : elle est désormais visible des patients.";
-            case SUSPENDUE -> "Votre pharmacie « " + p.getNom() + " » a été suspendue." + suffixe;
-            case REJETEE -> "Votre demande d'inscription pour « " + p.getNom() + " » a été rejetée." + suffixe;
-            case EN_ATTENTE -> "Votre pharmacie « " + p.getNom() + " » est de nouveau en attente de validation.";
+    /** Une seule décision gagne : la mise à jour n'a lieu que si le statut n'a pas changé entre-temps. */
+    private Mono<Pharmacie> appliquer(Utilisateur admin, Pharmacie p, DecisionAgrement decision, String motif) {
+        decision.verifierDepuis(p.getStatut());
+        LocalDateTime maintenant = LocalDateTime.now();
+        Long auteur = admin == null ? null : admin.getId();
+        return pharmacies.changerStatut(p.getId(), decision.depuis(), decision.vers(), motif, auteur, maintenant)
+                .flatMap(ok -> ok ? pharmacies.findById(p.getId())
+                        : Mono.error(new TransitionInterditeException(
+                                "Cette officine vient d'être traitée par un autre administrateur : rechargez la page")))
+                .flatMap(saved -> (decision == DecisionAgrement.VALIDER ? nommerTitulaire(saved) : Mono.<Void>empty())
+                        .then(prevenir(saved, messageStatut(saved, decision, motif)))
+                        .thenReturn(saved));
+    }
+
+    /**
+     * PHA-01 : à la validation, le patient qui a demandé l'ouverture devient titulaire (rôle
+     * PHARMACIE, rattaché à l'officine). Un compte déjà rattaché à une autre officine est laissé tel quel.
+     */
+    private Mono<Void> nommerTitulaire(Pharmacie p) {
+        if (p.getDemandeurId() == null) {
+            return Mono.empty();
+        }
+        return utilisateurs.findById(p.getDemandeurId())
+                .filter(u -> u.estPatient() && u.getPharmacieId() == null)
+                .flatMap(u -> {
+                    u.setRole(Role.PHARMACIE);
+                    u.setPharmacieId(p.getId());
+                    return utilisateurs.save(u);
+                })
+                .then();
+    }
+
+    /** Le personnel rattaché à l'officine, et le demandeur s'il ne l'est pas (encore) : rejet d'une demande. */
+    private Mono<Void> prevenir(Pharmacie p, String message) {
+        Mono<Void> personnel = notificateur.notifierPharmacie(p.getId(), TypeNotification.COMPTE, message);
+        if (p.getDemandeurId() == null) {
+            return personnel;
+        }
+        return personnel.then(utilisateurs.findById(p.getDemandeurId())
+                .filter(u -> !u.gere(p.getId()))
+                .flatMap(u -> notificateur.notifier(u.getId(), TypeNotification.COMPTE, message)));
+    }
+
+    private static String messageStatut(Pharmacie p, DecisionAgrement decision, String motif) {
+        String suffixe = motif == null ? "" : " Motif : " + motif;
+        return switch (decision) {
+            case VALIDER -> "Votre pharmacie « " + p.getNom() + " » a été validée : elle est désormais visible des patients.";
+            case ROUVRIR -> "Votre pharmacie « " + p.getNom() + " » est rouverte : elle est de nouveau visible des patients.";
+            case SUSPENDRE -> "Votre pharmacie « " + p.getNom() + " » a été suspendue : elle n'apparaît plus aux patients"
+                    + " et ne reçoit plus de demandes." + suffixe;
+            case REJETER -> "Votre demande d'inscription pour « " + p.getNom() + " » a été rejetée." + suffixe;
         };
     }
 

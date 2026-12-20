@@ -111,9 +111,8 @@ public class ReservationService implements ReservationsUseCase {
     @Override
     @Transactional
     public Mono<ReservationDetaillee> changerStatut(Long id, Utilisateur user, StatutReservation statut, String motif) {
-        return reservations.findById(id)
-                .filter(r -> r.estVisiblePar(user))
-                .switchIfEmpty(Mono.error(new IntrouvableException("Réservation introuvable")))
+        return ControleAcces.exigerAcces(reservations.findById(id), user, (u, r) -> r.estVisiblePar(u),
+                        "changer le statut d'une réservation", "Réservation")
                 .flatMap(r -> {
                     StatutReservation ancien = r.getStatut();
                     r.changerStatut(user, statut, motif);

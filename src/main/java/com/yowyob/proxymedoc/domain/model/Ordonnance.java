@@ -57,8 +57,9 @@ public class Ordonnance {
         return user != null && user.estPatient() && Objects.equals(patientId, user.getId());
     }
 
+    /** Pharmacie destinataire, côté titulaire : le préparateur n'a pas accès aux ordonnances (IDN-06). */
     public boolean estDeLaPharmacieDe(Utilisateur user) {
-        return user != null && user.gere(pharmacieId);
+        return user != null && user.gere(pharmacieId) && user.estTitulaire();
     }
 
     public boolean estVisiblePar(Utilisateur user) {
