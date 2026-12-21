@@ -2,6 +2,10 @@
 # (JUnit 5, Testcontainers PostgreSQL 18). Les pull request automatiques ne déclenchent pas
 # d'événement pull_request fiable via GITHUB_TOKEN : le check est attaché au push du commit.
 # Le job s'appelle « test » : c'est le nom à déclarer comme check requis si main est protégée.
+#
+# En plus du check « test », ce workflow publie un rapport JUnit détaillé dans l'onglet Checks,
+# un résumé dans le run Actions et un commentaire unique dans la pull request. Le commentaire
+# mentionne @Paterson-web uniquement en cas d'échec.
 name: CI
 
 on:
@@ -11,6 +15,8 @@ on:
 
 permissions:
   contents: read
+  checks: write
+  pull-requests: write
 
 concurrency:
   # Un seul run par branche : un nouveau push annule le précédent (jamais sur main).
@@ -31,4 +37,110 @@ jobs:
           java-version: "21"
           cache: maven
       - name: Test
+        id: tests
         run: mvn -B -q test
+      - name: Publish test report
+        id: report
+        if: ${{ !cancelled() }}
+        uses: mikepenz/action-junit-report@v6
+        with:
+          report_paths: '**/target/surefire-reports/TEST-*.xml'
+          check_name: Rapport de tests
+          detailed_summary: true
+          failed_summary_logs: true
+          include_passed: false
+          job_summary: true
+      - name: Commenter la pull request
+        if: ${{ !cancelled() && github.ref_name != 'main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.ref_name }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+
+          # Une PR empilée ou ouverte à la main peut demander l'absence d'auto-PR.
+          if printf '%s' "$MESSAGE" | grep -qF '[sans-pr]'; then
+            echo "Marqueur [sans-pr] présent : commentaire ignoré."
+            exit 0
+          fi
+
+          # La CI et l'auto-PR démarrent en parallèle : attendre que la PR existe.
+          PR=""
+          for _ in $(seq 1 12); do
+            PR=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open \
+              --json number --jq '.[0].number // empty')
+            [ -n "$PR" ] && break
+            sleep 5
+          done
+          if [ -z "$PR" ]; then
+            echo "Aucune pull request ouverte pour $BRANCH : commentaire ignoré."
+            exit 0
+          fi
+
+          BODY=$(python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          total = passed = failed = skipped = 0
+          echecs = []
+
+          for path in sorted(glob.glob('target/surefire-reports/TEST-*.xml')):
+              try:
+                  root = ET.parse(path).getroot()
+              except ET.ParseError:
+                  continue
+              for case in root.iter('testcase'):
+                  total += 1
+                  failure = case.find('failure')
+                  error = case.find('error')
+                  if failure is not None or error is not None:
+                      failed += 1
+                      classe = case.get('classname') or ''
+                      nom = case.get('name') or ''
+                      noeud = failure if failure is not None else error
+                      message = (noeud.get('message') or '').strip().splitlines()
+                      message = message[0] if message else ''
+                      echecs.append((f"{classe}.{nom}" if classe else nom, message))
+                  elif case.find('skipped') is not None:
+                      skipped += 1
+                  else:
+                      passed += 1
+
+          ok = os.environ.get('TEST_OUTCOME') == 'success' and failed == 0
+          lignes = ['<!-- proxymedoc-ci-report -->']
+          if ok:
+              complement = f", {skipped} ignoré(s)" if skipped else ""
+              lignes.append(f"✅ **CI verte** — {total} tests, 0 échec{complement}")
+          else:
+              lignes.append(f"❌ **CI rouge** — {failed} échec(s) sur {total} tests")
+          if total == 0:
+              lignes.append("\nAucun rapport de tests n'a pu être lu ; consulter les logs du run.")
+          if echecs:
+              lignes.append("\n**Tests en échec**")
+              for nom, message in echecs[:15]:
+                  lignes.append(f"- `{nom}`" + (f" : {message}" if message else ""))
+              if len(echecs) > 15:
+                  lignes.append(f"- … et {len(echecs) - 15} autre(s)")
+          lignes.append(f"\n[Voir le run]({os.environ['RUN_URL']})")
+          if not ok:
+              lignes.append("\n@Paterson-web")
+          print('\n'.join(lignes))
+          PY
+          )
+
+          EXISTANT=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- proxymedoc-ci-report -->")) | .id' \
+            | head -n 1) || EXISTANT=""
+
+          if [ -n "$EXISTANT" ]; then
+            jq -n --arg body "$BODY" '{body: $body}' \
+              | gh api --method PATCH "repos/$REPO/issues/comments/$EXISTANT" --input -
+          else
+            jq -n --arg body "$BODY" '{body: $body}' \
+              | gh api --method POST "repos/$REPO/issues/$PR/comments" --input -
+          fi

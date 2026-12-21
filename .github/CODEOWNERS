@@ -1,0 +1,6 @@
+# Revue obligatoire de @Paterson-web pour les fichiers sensibles.
+# La règle est appliquée par la protection de main (require_code_owner_reviews).
+/.github/workflows/ @Paterson-web
+/.github/CODEOWNERS @Paterson-web
+/docker-compose.prod.yml @Paterson-web
+/src/main/resources/db/changelog/ @Paterson-web
