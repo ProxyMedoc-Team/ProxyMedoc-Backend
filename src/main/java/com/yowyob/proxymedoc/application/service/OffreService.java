@@ -16,6 +16,7 @@ import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
+import com.yowyob.proxymedoc.domain.model.CleProduit;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.application.port.in.Page;
@@ -93,12 +94,8 @@ public class OffreService implements OffresUseCase {
             }
             fiche.setId(null);
             fiche.setPharmacieId(pharmacieId);
-            return medicaments.findByPharmacieId(pharmacieId)
-                    .any(m -> memeProduit(m, fiche))
-                    .flatMap(doublon -> doublon
-                            ? Mono.error(new IllegalArgumentException(
-                                    "Ce produit (dénomination, dosage, forme) existe déjà dans votre catalogue"))
-                            : medicaments.save(fiche))
+            return verifierUnique(medicaments, pharmacieId, fiche)
+                    .then(Mono.defer(() -> medicaments.save(fiche)))
                     .flatMap(med -> {
                         Stock stock = Stock.nouveau(med.getId(), pharmacieId);
                         stock.modifierOffre(n.prix(), n.publiee(), n.delivrable(), n.seuilAlerte());
@@ -217,10 +214,23 @@ public class OffreService implements OffresUseCase {
                 .anyMatch(c -> Texte.normaliser(c).contains(texte));
     }
 
+    /**
+     * Un produit n'existe qu'une fois par catalogue, au sens de {@link CleProduit}. La fiche elle-même
+     * (même id) est ignorée, pour qu'une modification ne se prenne pas pour un doublon.
+     */
+    static Mono<Void> verifierUnique(MedicamentRepositoryPort medicaments, Long pharmacieId, Medicament fiche) {
+        return medicaments.findByPharmacieId(pharmacieId)
+                .filter(m -> fiche.getId() == null || !fiche.getId().equals(m.getId()))
+                .any(m -> memeProduit(m, fiche))
+                .flatMap(doublon -> doublon
+                        ? Mono.error(new IllegalArgumentException(
+                                "Ce produit (dénomination, dosage, forme) existe déjà dans votre catalogue"))
+                        : Mono.<Void>empty());
+    }
+
+    /** Même produit au sens de {@link CleProduit} (dénomination, dosage, forme normalisés). */
     static boolean memeProduit(Medicament a, Medicament b) {
-        return Texte.normaliser(a.getDenomination()).equals(Texte.normaliser(b.getDenomination()))
-                && Texte.normaliser(a.getDosage()).equals(Texte.normaliser(b.getDosage()))
-                && Texte.normaliser(a.getFormeGalenique()).equals(Texte.normaliser(b.getFormeGalenique()));
+        return CleProduit.de(a).equals(CleProduit.de(b));
     }
 
     static void verifierFiche(Medicament fiche) {

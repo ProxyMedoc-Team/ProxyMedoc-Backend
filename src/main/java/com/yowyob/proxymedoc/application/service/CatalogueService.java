@@ -16,6 +16,7 @@ import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
+import com.yowyob.proxymedoc.domain.model.CleProduit;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
@@ -78,7 +79,8 @@ public class CatalogueService implements CatalogueUseCase {
                     : fichiers.stocker(photo, "medicaments", "images", TypeFichier.IMAGE).doOnNext(fiche::setImageUrl).then();
             Mono<Void> noticeStockee = notice == null || notice.estVide() ? Mono.empty()
                     : fichiers.stocker(notice, "medicaments", "notices", TypeFichier.DOCUMENT).doOnNext(fiche::setNoticeUrl).then();
-            return photoStockee.then(noticeStockee)
+            return OffreService.verifierUnique(medicaments, pharmacieId, fiche)
+                    .then(photoStockee).then(noticeStockee)
                     .then(Mono.defer(() -> medicaments.save(fiche)))
                     .flatMap(saved -> {
                         Stock stock = Stock.nouveau(saved.getId(), pharmacieId);
@@ -107,7 +109,8 @@ public class CatalogueService implements CatalogueUseCase {
                     existant.setExigeOrdonnance(donnees.getExigeOrdonnance());
                     existant.setImageUrl(donnees.getImageUrl());
                     existant.setNoticeUrl(donnees.getNoticeUrl());
-                    return medicaments.save(existant);
+                    return OffreService.verifierUnique(medicaments, existant.getPharmacieId(), existant)
+                            .then(Mono.defer(() -> medicaments.save(existant)));
                 })
                 .flatMap(this::avecNomPharmacie);
     }
@@ -183,12 +186,10 @@ public class CatalogueService implements CatalogueUseCase {
 
     /** Le même médicament existe une fois par pharmacie : les suggestions n'en gardent qu'un exemplaire. */
     private static List<Suggestion> distinctes(List<Medicament> liste) {
-        Map<String, Suggestion> parCle = new LinkedHashMap<>();
+        Map<CleProduit, Suggestion> parCle = new LinkedHashMap<>();
         liste.stream()
                 .sorted(Comparator.comparing(m -> Texte.normaliser(m.getDenomination())))
-                .forEach(m -> parCle.putIfAbsent(
-                        Texte.normaliser(m.getDenomination()) + "|" + Texte.normaliser(m.getDosage()) + "|"
-                                + Texte.normaliser(m.getFormeGalenique()),
+                .forEach(m -> parCle.putIfAbsent(CleProduit.de(m),
                         new Suggestion(m.getId(), m.getDenomination(), m.getCategorie(), m.getDosage(), m.getFormeGalenique())));
         return List.copyOf(parCle.values());
     }
