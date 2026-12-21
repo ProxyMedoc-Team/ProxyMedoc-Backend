@@ -90,6 +90,9 @@ Créer un compte avec `POST /api/auth/register` (voir API_ROUTES.md), puis se co
 ### Règles d'équipe
 
 - Une branche par tâche, partie de `main`, et une pull request pour revenir.
+- Chaque push sur une branche ouvre automatiquement une pull request vers `main`. Pour une PR
+  empilée (par exemple P2 sur P1), ajouter `[sans-pr]` dans le message du dernier commit, puis
+  ouvrir la PR manuellement vers la branche parente.
 - Ne jamais commiter `.env`, `application-local.properties` ni le dossier `uploads/`.
 - Toute modification de base passe par un **nouveau** fichier Liquibase dans
   `src/main/resources/db/changelog/` (ne jamais modifier un fichier déjà fusionné), ajouté à

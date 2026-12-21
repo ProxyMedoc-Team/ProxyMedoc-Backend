@@ -38,7 +38,7 @@ jobs:
           cache: maven
       - name: Test
         id: tests
-        run: mvn -B -q test
+        run: ./mvnw -B -q test
       - name: Publish test report
         id: report
         if: ${{ !cancelled() }}
