@@ -1070,8 +1070,9 @@ Sans route :
 - **Habilitation** : un médecin n'émet que si son compte a le rôle `medecin` **et** une habilitation
   `MEDECIN` validée par l'administrateur, non suspendue et non expirée (bloc 1, IDN-04/05 :
   `POST /api/habilitations`). Sinon : 403.
-- **Lignes** : `referentielId` désigne un médicament du référentiel. Provisoirement, c'est l'`id` d'un
-  médicament de `/api/medicaments`, en attendant le référentiel commun du bloc 2 (REF-01). 20 lignes
+- **Lignes** : `referentielId` est l'`id` d'un médicament du catalogue d'une officine (il n'y a pas
+  de référentiel commun). Seuls les médicaments dont l'offre est **active** et dont l'officine est
+  **validée** sont acceptés ; sinon 400 « Médicament introuvable dans le référentiel ». 20 lignes
   au plus ; quantité de 1 à 999 ; `posologie` et `unite` obligatoires.
 - **Émission** : code `ORD-AAAA-NNNNNN` (affichage seulement, ne donne aucun droit), expiration par
   défaut à 90 jours (1 an au plus), empreinte SHA-256, mention « Signature technique, sans valeur
