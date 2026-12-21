@@ -1,21 +1,36 @@
+# Vérifie chaque push et chaque pull request : contrat de l'infrastructure de production,
+# compilation et tests (JUnit 5, Testcontainers PostgreSQL 18).
+# Le job s'appelle « test » : c'est le nom à déclarer comme check requis si main est protégée.
 name: CI
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Un push et la pull request d'une même branche partagent le même groupe : un seul run par
+  # commit. Pour un fork, le groupe est propre au fork.
+  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
+  # Ne jamais annuler un run sur main ; sur les branches, on garde le dernier push.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - name: Enforce shared production infrastructure
         run: bash scripts/check-production-compose.sh . docker-compose.prod.yml app proxymedoc-backend
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
           cache: maven
       - name: Test
-        run: mvn -q test
+        run: mvn -B -q test
