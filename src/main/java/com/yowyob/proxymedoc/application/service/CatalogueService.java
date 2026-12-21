@@ -11,17 +11,18 @@ import org.springframework.transaction.annotation.Transactional;
 import com.yowyob.proxymedoc.application.port.in.CatalogueUseCase;
 import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
-import com.yowyob.proxymedoc.application.port.out.ReservationRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
 import com.yowyob.proxymedoc.domain.model.Medicament;
+import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.Stock;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
+import com.yowyob.proxymedoc.domain.model.TypeMouvement;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
 import com.yowyob.proxymedoc.domain.service.Texte;
 import reactor.core.publisher.Flux;
@@ -33,17 +34,16 @@ public class CatalogueService implements CatalogueUseCase {
     private final MedicamentRepositoryPort medicaments;
     private final StockRepositoryPort stocks;
     private final PharmacieRepositoryPort pharmacies;
-    private final ReservationRepositoryPort reservations;
     private final StockageFichiersPort fichiers;
+    private final GestionStock gestion;
 
     public CatalogueService(MedicamentRepositoryPort medicaments, StockRepositoryPort stocks,
-                            PharmacieRepositoryPort pharmacies, ReservationRepositoryPort reservations,
-                            StockageFichiersPort fichiers) {
+                            PharmacieRepositoryPort pharmacies, StockageFichiersPort fichiers, GestionStock gestion) {
         this.medicaments = medicaments;
         this.stocks = stocks;
         this.pharmacies = pharmacies;
-        this.reservations = reservations;
         this.fichiers = fichiers;
+        this.gestion = gestion;
     }
 
     @Override
@@ -66,16 +66,14 @@ public class CatalogueService implements CatalogueUseCase {
     public Mono<FicheMedicament> creer(Utilisateur pharmacien, Medicament fiche, Integer quantite, Integer prixUnitaire,
                                        FichierEnvoye photo, FichierEnvoye notice) {
         return pharmacieDe(pharmacien).flatMap(pharmacieId -> {
-            Stock.verifierPositifs(quantite, prixUnitaire, null);
-            if (fiche.getDenomination() == null || fiche.getDenomination().isBlank()) {
-                return Mono.error(new IllegalArgumentException("La dénomination du médicament est requise"));
+            if (quantite != null && quantite < 0) {
+                return Mono.error(new IllegalArgumentException("La quantité doit être >= 0"));
             }
+            Long prix = prixUnitaire == null ? null : prixUnitaire.longValue();
+            Stock.verifierPrix(prix);
+            OffreService.verifierFiche(fiche);
             fiche.setId(null);
-            fiche.setDenomination(fiche.getDenomination().trim());
             fiche.setPharmacieId(pharmacieId);
-            if (fiche.getExigeOrdonnance() == null) {
-                fiche.setExigeOrdonnance(false);
-            }
             Mono<Void> photoStockee = photo == null || photo.estVide() ? Mono.empty()
                     : fichiers.stocker(photo, "medicaments", "images", TypeFichier.IMAGE).doOnNext(fiche::setImageUrl).then();
             Mono<Void> noticeStockee = notice == null || notice.estVide() ? Mono.empty()
@@ -84,8 +82,12 @@ public class CatalogueService implements CatalogueUseCase {
                     .then(Mono.defer(() -> medicaments.save(fiche)))
                     .flatMap(saved -> {
                         Stock stock = Stock.nouveau(saved.getId(), pharmacieId);
-                        stock.mettreAJour(quantite != null ? quantite : 0, prixUnitaire != null ? prixUnitaire : 0, 0);
-                        return stocks.save(stock).thenReturn(saved);
+                        stock.modifierOffre(prix != null ? prix : 0L, null, null, null);
+                        return stocks.save(stock)
+                                .flatMap(s -> quantite == null || quantite == 0 ? Mono.just(s)
+                                        : gestion.appliquer(s, saved, MouvementStock.Demande.de(TypeMouvement.ENTREE,
+                                                quantite, "Stock initial"), pharmacien.getId()))
+                                .thenReturn(saved);
                     })
                     .flatMap(this::avecNomPharmacie);
         });
@@ -119,8 +121,20 @@ public class CatalogueService implements CatalogueUseCase {
                 .flatMap(m -> stocks.findByMedicamentIdAndPharmacieId(m.getId(), m.getPharmacieId())
                         .defaultIfEmpty(Stock.nouveau(m.getId(), m.getPharmacieId())))
                 .flatMap(stock -> {
-                    stock.mettreAJour(quantite, prixUnitaire, seuilAlerte);
-                    return stocks.save(stock);
+                    // Ancienne route : prix et seuil changent l'offre ; une quantité absolue devient un
+                    // inventaire (mouvement historisé), refusé s'il descend sous le stock réservé.
+                    if (quantite != null && quantite < 0) {
+                        return Mono.error(new IllegalArgumentException("La quantité doit être >= 0"));
+                    }
+                    stock.modifierOffre(prixUnitaire == null ? null : prixUnitaire.longValue(), null, null, seuilAlerte);
+                    Mono<Stock> offre = stocks.save(stock);
+                    if (quantite == null || quantite == stock.physique()) {
+                        return offre;
+                    }
+                    return offre.flatMap(s -> medicaments.findById(s.getMedicamentId())
+                            .flatMap(m -> gestion.appliquer(s, m, MouvementStock.Demande.de(TypeMouvement.INVENTAIRE,
+                                    quantite, "Mise à jour du stock (PUT /api/medicaments/{id}/stock)"), pharmacien.getId()))
+                            .map(GestionStock.Applique::stock));
                 });
     }
 
@@ -129,14 +143,13 @@ public class CatalogueService implements CatalogueUseCase {
     public Mono<Void> retirer(Utilisateur pharmacien, Long medicamentId) {
         return trouver(medicamentId)
                 .flatMap(m -> verifierProprietaire(pharmacien, m))
+                // STK-05 : l'offre est désactivée, jamais supprimée (réservations, reçus et mouvements restent).
                 .flatMap(m -> stocks.findByMedicamentIdAndPharmacieId(m.getId(), m.getPharmacieId())
-                        .flatMap(stock -> stock.estBloque()
-                                ? Mono.error(new IllegalArgumentException("Des réservations actives bloquent "
-                                        + stock.quantiteBloquee() + " unité(s) : refusez-les ou attendez leur expiration"))
-                                : stocks.delete(stock))
-                        // La fiche est gardée si des réservations y font référence (historique).
-                        .then(Mono.defer(() -> reservations.existsByMedicamentId(m.getId())))
-                        .flatMap(reference -> reference ? Mono.<Void>empty() : medicaments.delete(m)));
+                        .flatMap(s -> {
+                            s.desactiver();
+                            return stocks.save(s);
+                        })
+                        .then());
     }
 
     /**
@@ -194,15 +207,12 @@ public class CatalogueService implements CatalogueUseCase {
     }
 
     private static Mono<Long> pharmacieDe(Utilisateur user) {
-        if (user != null && user.getRole() == Role.PHARMACIE && user.getPharmacieId() != null) {
-            return Mono.just(user.getPharmacieId());
-        }
-        return Mono.error(new AccesRefuseException("Réservé aux pharmaciens rattachés à une pharmacie"));
+        return ControleAcces.exigerOfficine(user, "gérer le catalogue");
     }
 
+    /** IDN-07 : le médicament d'une autre officine répond 404 (refus journalisé). */
     private static Mono<Medicament> verifierProprietaire(Utilisateur user, Medicament m) {
-        return pharmacieDe(user).flatMap(pharmacieId -> Objects.equals(pharmacieId, m.getPharmacieId())
-                ? Mono.just(m)
-                : Mono.error(new AccesRefuseException("Ce médicament n'appartient pas au catalogue de votre pharmacie")));
+        return pharmacieDe(user).flatMap(pharmacieId -> ControleAcces.exigerAcces(Mono.just(m), user,
+                (u, med) -> Objects.equals(pharmacieId, med.getPharmacieId()), "modifier le catalogue", "Médicament"));
     }
 }

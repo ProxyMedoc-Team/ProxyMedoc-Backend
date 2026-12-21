@@ -11,12 +11,15 @@ public class KernelWebClientConfiguration {
 
   @Bean
   WebClient kernelWebClient(KernelClientProperties properties) {
-    return WebClient.builder()
+    WebClient.Builder builder = WebClient.builder()
         .baseUrl(properties.baseUrl())
         .defaultHeader("X-Client-Id", properties.clientId())
         .defaultHeader("X-Api-Key", properties.apiKey())
-        .defaultHeader("X-Tenant-Id", properties.tenantId())
-        .defaultHeader(HttpHeaders.ACCEPT, "application/json")
-        .build();
+        .defaultHeader(HttpHeaders.ACCEPT, "application/json");
+    // Tenant facultatif : sans valeur, l'en-tête n'est pas envoyé (le Kernel le déduit de l'application).
+    if (properties.aTenant()) {
+      builder.defaultHeader("X-Tenant-Id", properties.tenantId());
+    }
+    return builder.build();
   }
 }

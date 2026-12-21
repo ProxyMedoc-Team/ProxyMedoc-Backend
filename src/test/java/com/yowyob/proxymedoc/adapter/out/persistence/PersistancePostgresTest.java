@@ -69,6 +69,7 @@ class PersistancePostgresTest {
     @Autowired private StockRepositoryPort stocks;
     @Autowired private ReservationRepositoryPort reservations;
     @Autowired private OrdonnanceRepositoryPort ordonnances;
+    @Autowired private com.yowyob.proxymedoc.application.port.out.MembreOfficineRepositoryPort membres;
 
     private Pharmacie officine;
     private Utilisateur client;
@@ -92,10 +93,11 @@ class PersistancePostgresTest {
         amoxicilline = medicaments.save(m).block();
     }
 
+    /** Bloc 2 : les quantités ne s'écrivent jamais par save, seulement par un mouvement. */
     private Stock stockDe(int quantite) {
-        Stock s = Stock.nouveau(amoxicilline.getId(), officine.getId());
-        s.setQuantiteDisponible(quantite);
-        return stocks.save(s).block();
+        Stock s = stocks.save(Stock.nouveau(amoxicilline.getId(), officine.getId())).block();
+        stocks.appliquerMouvement(s.getId(), quantite, null).block();
+        return relire();
     }
 
     private Stock relire() {
@@ -108,8 +110,10 @@ class PersistancePostgresTest {
 
         Stock stock = stockDe(4);
         assertThat(stock.getId()).isNotNull();
-        stock.mettreAJour(6, null, null);
-        assertThat(stocks.save(stock).block().quantite()).isEqualTo(6);
+        stock.modifierOffre(500L, null, null, null);
+        assertThat(stocks.save(stock).block().getPrixUnitaire()).isEqualTo(500);
+        assertThat(stocks.appliquerMouvement(stock.getId(), null, 6).block().physiqueApres()).isEqualTo(6);
+        assertThat(relire().quantite()).isEqualTo(6);
 
         Reservation r = reservations.save(Reservation.creer(client.getId(), amoxicilline, officine.getId(), 6, 2, null))
                 .block();
@@ -140,7 +144,7 @@ class PersistancePostgresTest {
 
         assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 2).block()).isTrue();
 
-        luParLePharmacien.mettreAJour(null, 900, null);
+        luParLePharmacien.modifierOffre(900L, null, null, null);
         assertThatThrownBy(() -> stocks.save(luParLePharmacien).block())
                 .isInstanceOf(OptimisticLockingFailureException.class);
         assertThat(relire().quantiteBloquee()).isEqualTo(2);
@@ -159,5 +163,93 @@ class PersistancePostgresTest {
         stocks.liberer(amoxicilline.getId(), officine.getId(), 1).block();
         assertThat(relire().disponible()).isEqualTo(3);
         assertThat(stocks.consommer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
+    }
+
+    @Test
+    void unSaveDeLOffreNEcraseNiLePhysiqueNiLeBloque() {
+        Stock stock = stockDe(5);
+        stock.setQuantiteDisponible(99);
+        stock.setQuantiteBloquee(42);
+        stock.modifierOffre(700L, null, null, null);
+        stocks.save(stock).block();
+        Stock relu = relire();
+        assertThat(relu.getPrixUnitaire()).isEqualTo(700);
+        assertThat(relu.quantite()).isEqualTo(5);
+        assertThat(relu.quantiteBloquee()).isZero();
+    }
+
+    @Test
+    void unInventaireNePeutPasDescendreSousLeStockReserve() {
+        Stock stock = stockDe(5);
+        assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 3).block()).isTrue();
+
+        assertThat(stocks.appliquerMouvement(stock.getId(), null, 2).blockOptional()).isEmpty();
+        assertThat(stocks.appliquerMouvement(stock.getId(), -3, null).blockOptional()).isEmpty();
+        assertThat(relire().quantite()).isEqualTo(5);
+
+        assertThat(stocks.appliquerMouvement(stock.getId(), null, 3).block().physiqueApres()).isEqualTo(3);
+        assertThat(relire().disponible()).isZero();
+    }
+
+    @Test
+    void uneOffreDesactiveeOuNonDelivrableNePeutPasEtreBloquee() {
+        Stock stock = stockDe(5);
+        stock.modifierOffre(null, null, false, null);
+        stocks.save(stock).block();
+        assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
+
+        Stock relu = relire();
+        relu.modifierOffre(null, null, true, null);
+        relu.desactiver();
+        stocks.save(relu).block();
+        assertThat(stocks.bloquer(amoxicilline.getId(), officine.getId(), 1).block()).isFalse();
+        assertThat(relire().quantiteBloquee()).isZero();
+    }
+
+    /** IDN-06 : invitation, acceptation conditionnelle (une seule réponse gagne), unicité, retrait. */
+    @Test
+    void lePersonnelDOfficineSePersisteEtNAcceptQuUneReponse() {
+        var maintenant = java.time.LocalDateTime.now();
+        var m = membres.save(com.yowyob.proxymedoc.domain.model.MembreOfficine.inviter(officine.getId(), client.getEmail(),
+                null, null, maintenant)).block();
+        assertThat(m.getId()).isNotNull();
+        assertThat(membres.invitationsPour(client.getId(), client.getEmail()).collectList().block()).hasSize(1);
+        // Une seconde invitation en cours pour le même email : refusée par l'index unique.
+        assertThatThrownBy(() -> membres.save(com.yowyob.proxymedoc.domain.model.MembreOfficine.inviter(officine.getId(),
+                client.getEmail(), null, null, maintenant)).block())
+                .isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
+
+        var INVITE = com.yowyob.proxymedoc.domain.model.StatutMembre.INVITE;
+        var ACTIF = com.yowyob.proxymedoc.domain.model.StatutMembre.ACTIF;
+        var REFUSE = com.yowyob.proxymedoc.domain.model.StatutMembre.REFUSE;
+        var RETIRE = com.yowyob.proxymedoc.domain.model.StatutMembre.RETIRE;
+        assertThat(membres.changerStatut(m.getId(), INVITE, ACTIF, client.getId(), null, maintenant).block()).isTrue();
+        assertThat(membres.changerStatut(m.getId(), INVITE, REFUSE, client.getId(), null, maintenant).block()).isFalse();
+        var actif = membres.actif(client.getId(), officine.getId()).block();
+        assertThat(actif.getStatut()).isEqualTo(ACTIF);
+        assertThat(actif.getUtilisateurId()).isEqualTo(client.getId());
+        assertThat(actif.getDateReponse()).isNotNull();
+        assertThat(membres.utilisateursActifs(officine.getId()).collectList().block()).containsExactly(client.getId());
+
+        assertThat(membres.changerStatut(m.getId(), ACTIF, RETIRE, null, client.getId(), maintenant).block()).isTrue();
+        var retire = membres.findById(m.getId()).block();
+        assertThat(retire.getStatut()).isEqualTo(RETIRE);
+        assertThat(retire.getRetirePar()).isEqualTo(client.getId());
+        assertThat(retire.getDateRetrait()).isNotNull();
+        assertThat(retire.getUtilisateurId()).isEqualTo(client.getId());
+        assertThat(membres.actif(client.getId(), officine.getId()).block()).isNull();
+    }
+
+    /** IDN-08 : une vue en contexte s'enregistre avec le rôle et l'officine du compte, jamais ceux du contexte. */
+    @Test
+    void uneVueEnContexteNEcrasePasLeRoleDuCompte() {
+        Utilisateur vue = client.enContexte(com.yowyob.proxymedoc.domain.model.Role.PHARMACIE, officine.getId(),
+                com.yowyob.proxymedoc.domain.model.RoleOfficine.PREPARATEUR);
+        vue.setContexteActif("OFFICINE:" + officine.getId());
+        utilisateurs.save(vue).block();
+        Utilisateur relu = utilisateurs.findById(client.getId()).block();
+        assertThat(relu.getRole()).isEqualTo(com.yowyob.proxymedoc.domain.model.Role.PATIENT);
+        assertThat(relu.getPharmacieId()).isNull();
+        assertThat(relu.getContexteActif()).isEqualTo("OFFICINE:" + officine.getId());
     }
 }

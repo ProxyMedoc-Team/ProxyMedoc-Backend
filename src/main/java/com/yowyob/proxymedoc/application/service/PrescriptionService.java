@@ -199,7 +199,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
             liste = prescriptions.findByMedecinId(user.getId());
         } else if (user.estPatient()) {
             liste = prescriptions.findByPatientId(user.getId()).filter(p -> !p.estBrouillon());
-        } else if (user.getRole() == Role.PHARMACIE && user.getPharmacieId() != null) {
+        } else if (user.estTitulaire()) {
             liste = partages.findActifsParPharmacie(user.getPharmacieId())
                     .map(Partage::getPrescriptionId)
                     .collectList()
@@ -282,9 +282,8 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
         if (demandees.size() > LIGNES_MAX) {
             return Mono.error(new IllegalArgumentException("Une ordonnance contient au plus " + LIGNES_MAX + " lignes"));
         }
-        return ordonnancesPapier.findById(ordonnancePapierId)
-                .filter(papier -> papier.estVisiblePar(titulaire))
-                .switchIfEmpty(Mono.error(new IntrouvableException("Ordonnance introuvable")))
+        return ControleAcces.exigerAcces(ordonnancesPapier.findById(ordonnancePapierId), titulaire,
+                        (u, papier) -> papier.estVisiblePar(u), "transcrire une ordonnance", "Ordonnance")
                 .flatMap(papier -> {
                     Prescription.verifierTranscriptible(papier, titulaire);
                     return prescriptions.findByOrdonnancePapierId(ordonnancePapierId).hasElement()
@@ -505,13 +504,12 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     /** Ordonnance visible par l'utilisateur ; sinon 404, pour ne pas révéler qu'elle existe. */
     private Mono<Prescription> trouverVisible(UUID id, Utilisateur user) {
         LocalDate aujourdHui = LocalDate.now();
-        return prescriptions.findById(id)
-                .flatMap(p -> partages.findActif(id)
-                        .map(partage -> user != null && user.gere(partage.getPharmacieId()))
+        return ControleAcces.exigerAccesAsync(prescriptions.findById(id), user,
+                (u, p) -> partages.findActif(id)
+                        .map(partage -> u != null && u.gere(partage.getPharmacieId()))
                         .defaultIfEmpty(false)
-                        .filter(partageVersSonOfficine -> p.estVisiblePar(user, partageVersSonOfficine, aujourdHui))
-                        .map(ok -> p))
-                .switchIfEmpty(Mono.error(new IntrouvableException("Ordonnance introuvable")));
+                        .map(partageVersSonOfficine -> p.estVisiblePar(u, partageVersSonOfficine, aujourdHui)),
+                "consulter une ordonnance", "Ordonnance");
     }
 
     private Mono<Prescription> trouverDuMedecin(UUID id, Utilisateur medecin) {

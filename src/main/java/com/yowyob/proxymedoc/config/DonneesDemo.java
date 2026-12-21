@@ -14,7 +14,12 @@ import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
+import com.yowyob.proxymedoc.application.port.out.HorairesRepositoryPort;
+import com.yowyob.proxymedoc.application.service.GestionStock;
+import com.yowyob.proxymedoc.domain.model.PlageHoraire;
+import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.domain.model.Stock;
+import com.yowyob.proxymedoc.domain.model.TypeMouvement;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -69,11 +74,16 @@ public class DonneesDemo implements ApplicationRunner {
     private final PharmacieRepositoryPort pharmacies;
     private final MedicamentRepositoryPort medicaments;
     private final StockRepositoryPort stocks;
+    private final GestionStock gestion;
+    private final HorairesRepositoryPort horaires;
 
-    public DonneesDemo(PharmacieRepositoryPort pharmacies, MedicamentRepositoryPort medicaments, StockRepositoryPort stocks) {
+    public DonneesDemo(PharmacieRepositoryPort pharmacies, MedicamentRepositoryPort medicaments, StockRepositoryPort stocks,
+                       GestionStock gestion, HorairesRepositoryPort horaires) {
+        this.horaires = horaires;
         this.pharmacies = pharmacies;
         this.medicaments = medicaments;
         this.stocks = stocks;
+        this.gestion = gestion;
     }
 
     @Override
@@ -90,7 +100,26 @@ public class DonneesDemo implements ApplicationRunner {
                 .filter(p -> o.nom().equalsIgnoreCase(p.getNom()))
                 .next()
                 .switchIfEmpty(Mono.defer(() -> pharmacies.save(pharmacie(o))))
-                .flatMap(p -> Flux.fromIterable(o.offres()).concatMap(offre -> offre(p.getId(), offre)).count());
+                .flatMap(p -> semaine(p.getId(), o.horaires())
+                        .then(Flux.fromIterable(o.offres()).concatMap(offre -> offre(p.getId(), offre)).count()));
+    }
+
+    /** PHA-04 : horaires structurés équivalents au texte de démonstration (si l'officine n'en a pas). */
+    private Mono<Void> semaine(Long pharmacieId, String texte) {
+        record Plage(int premier, int dernier, java.time.LocalTime ouverture, java.time.LocalTime fermeture) {
+        }
+        java.time.LocalTime h8 = java.time.LocalTime.of(8, 0);
+        Plage plage = switch (texte) {
+            case "Lun-Sam: 08h-21h, Dim: Fermé" -> new Plage(1, 6, h8, java.time.LocalTime.of(21, 0));
+            case "Lun-Sam: 07h-23h" -> new Plage(1, 6, java.time.LocalTime.of(7, 0), java.time.LocalTime.of(23, 0));
+            case "Ouvert 24h/24" -> new Plage(1, 7, java.time.LocalTime.MIDNIGHT, java.time.LocalTime.of(23, 59));
+            default -> new Plage(1, 7, h8, java.time.LocalTime.of(20, 0));
+        };
+        List<PlageHoraire> liste = java.util.stream.IntStream.rangeClosed(plage.premier(), plage.dernier())
+                .mapToObj(j -> PlageHoraire.de(pharmacieId, j, plage.ouverture(), plage.fermeture()))
+                .toList();
+        return horaires.plages(pharmacieId).hasElements()
+                .flatMap(existe -> existe ? Mono.empty() : horaires.remplacerPlages(pharmacieId, liste).then());
     }
 
     private static Pharmacie pharmacie(Officine o) {
@@ -124,8 +153,12 @@ public class DonneesDemo implements ApplicationRunner {
                     m.setExigeOrdonnance(false);
                     return medicaments.save(m).flatMap(saved -> {
                         Stock s = Stock.nouveau(saved.getId(), pharmacieId);
-                        s.mettreAJour(offre.quantite(), offre.prix(), offre.seuil());
-                        return stocks.save(s).thenReturn(saved);
+                        s.modifierOffre((long) offre.prix(), null, null, offre.seuil());
+                        // Bloc 2 : le stock initial passe par un mouvement, comme tout changement de stock.
+                        return stocks.save(s)
+                                .flatMap(st -> gestion.appliquer(st, saved, MouvementStock.Demande.de(TypeMouvement.ENTREE,
+                                        offre.quantite(), "Données de démonstration"), null))
+                                .thenReturn(saved);
                     });
                 }));
     }

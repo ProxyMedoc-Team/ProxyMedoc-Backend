@@ -23,7 +23,13 @@ class UtilisateurRepositoryAdapter implements UtilisateurRepositoryPort {
 
     @Override
     public Mono<Utilisateur> save(Utilisateur objet) {
-        return repository.save(Entites.versEntite(objet, UtilisateurEntity.class, UtilisateurEntity::new)).cast(Utilisateur.class);
+        UtilisateurEntity entite = Entites.versEntite(objet, UtilisateurEntity.class, UtilisateurEntity::new);
+        if (objet instanceof com.yowyob.proxymedoc.domain.model.UtilisateurEnContexte vue) {
+            // IDN-08 : on enregistre le compte, jamais le rôle ou l'officine du contexte choisi.
+            entite.setRole(vue.roleDuCompte());
+            entite.setPharmacieId(vue.pharmacieDuCompte());
+        }
+        return repository.save(entite).cast(Utilisateur.class);
     }
 
     @Override

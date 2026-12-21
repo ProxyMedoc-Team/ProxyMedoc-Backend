@@ -1,12 +1,11 @@
 package com.yowyob.proxymedoc.domain.model;
 
-/**
- * Ce que le public voit du stock d'une offre (STK-04) : jamais la quantité exacte. Le stock
- * affiché est indicatif.
- */
+/** STK-04 : ce que le public voit du stock d'une offre (jamais la quantité exacte). */
 public enum IndicateurStock {
     DISPONIBLE,
-    /** Disponible, mais au plus égal au seuil d'alerte fixé par l'officine. */
+    /** Disponible ≤ seuil d'alerte (ou ≤ 2 sans seuil). */
     STOCK_FAIBLE,
-    RUPTURE
+    RUPTURE,
+    /** L'officine ne délivre pas ce produit pour le moment. */
+    NON_DELIVRABLE
 }

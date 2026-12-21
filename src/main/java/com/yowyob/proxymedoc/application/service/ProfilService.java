@@ -1,5 +1,9 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
+import com.yowyob.proxymedoc.domain.service.CalculOuverture;
+import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
+import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -42,10 +46,13 @@ public class ProfilService implements ProfilsUseCase {
     private final OrganisationKernelPort organisations;
     private final Notificateur notificateur;
     private final Set<String> emailsAdmin;
+    private final ResolutionContexte contextes;
 
     public ProfilService(UtilisateurRepositoryPort utilisateurs, PharmacieRepositoryPort pharmacies,
                          StockageFichiersPort fichiers, OrganisationKernelPort organisations,
-                         Notificateur notificateur, @Value("${app.admin.emails:}") List<String> emailsAdmin) {
+                         Notificateur notificateur, @Value("${app.admin.emails:}") List<String> emailsAdmin,
+                         ResolutionContexte contextes) {
+        this.contextes = contextes;
         this.utilisateurs = utilisateurs;
         this.pharmacies = pharmacies;
         this.fichiers = fichiers;
@@ -62,7 +69,9 @@ public class ProfilService implements ProfilsUseCase {
         return utilisateurs.findByKernelSubject(identite.subject())
                 .switchIfEmpty(Mono.defer(() -> estAdminConfigure(identite.email())
                         ? creerAdmin(identite)
-                        : Mono.empty()));
+                        : Mono.empty()))
+                // IDN-08 : rôle et officine du contexte choisi, relus à chaque requête.
+                .flatMap(contextes::appliquer);
     }
 
     private boolean estAdminConfigure(String email) {
@@ -137,6 +146,63 @@ public class ProfilService implements ProfilsUseCase {
                                             + ", inscrite par " + cree.utilisateur().nomAffiche() + ".")
                             .then(rattacherOrganisation(cree, bearer)));
         });
+    }
+
+    @Override
+    @Transactional
+    public Mono<Pharmacie> demanderOfficine(Utilisateur demandeur, DemandeInscription d, String bearer) {
+        if (demandeur == null || !demandeur.estPatient()) {
+            return Mono.error(new AccesRefuseException("Seul un compte patient peut demander l'ouverture d'une officine"));
+        }
+        if (texte(d.nomPharmacie()).isEmpty()) {
+            return Mono.error(new IllegalArgumentException("Le nom de l'officine est requis"));
+        }
+        if (d.latitude() == null || d.longitude() == null) {
+            return Mono.error(new IllegalArgumentException("Placez l'officine sur la carte (latitude et longitude requises)"));
+        }
+        if (!Geo.estAuCameroun(d.latitude(), d.longitude())) {
+            return Mono.error(new IllegalArgumentException("La pharmacie doit être située au Cameroun : placez-la sur la carte"));
+        }
+        if (d.agrementMinsante() == null || d.agrementMinsante().estVide()
+                || d.fichierRc() == null || d.fichierRc().estVide()) {
+            return Mono.error(new IllegalArgumentException(
+                    "L'agrément du ministère de la Santé et le registre de commerce (RCCM) sont requis"));
+        }
+        return pharmacies.parDemandeur(demandeur.getId())
+                .any(p -> p.getStatut() == StatutPharmacie.EN_ATTENTE)
+                .flatMap(enAttente -> enAttente
+                        ? Mono.<Pharmacie>error(new TransitionInterditeException(
+                                "Vous avez déjà une demande d'ouverture en attente de validation"))
+                        : creerPharmacie(d, demandeur))
+                .flatMap(ph -> {
+                    ph.setDemandeurId(demandeur.getId());
+                    return pharmacies.save(ph);
+                })
+                .flatMap(ph -> notificateur.notifierAdmins(TypeNotification.COMPTE,
+                                "Nouvelle demande d'ouverture d'officine : « " + ph.getNom() + " »"
+                                        + (ph.getVille() != null ? " (" + ph.getVille() + ")" : "")
+                                        + ", par " + demandeur.nomAffiche() + ".")
+                        .then(rattacherOrganisation(new ProfilCree(demandeur, ph), bearer))
+                        .map(ProfilCree::pharmacie));
+    }
+
+    @Override
+    public Mono<List<Pharmacie>> mesDemandesOfficine(Utilisateur demandeur) {
+        return pharmacies.parDemandeur(demandeur.getId()).collectList();
+    }
+
+    @Override
+    public Mono<Utilisateur> majProfilPatient(Utilisateur patient, MajProfil maj) {
+        if (patient == null || !patient.estPatient()) {
+            return Mono.error(new AccesRefuseException("Réservé aux patients"));
+        }
+        return utilisateurs.findById(patient.getId())
+                .switchIfEmpty(Mono.error(new IntrouvableException("Profil introuvable")))
+                .flatMap(u -> {
+                    u.majProfil(maj.nom(), maj.prenom(), maj.telephone(), maj.dateNaissance(),
+                            CalculOuverture.maintenant().toLocalDate());
+                    return utilisateurs.save(u);
+                });
     }
 
     @Override

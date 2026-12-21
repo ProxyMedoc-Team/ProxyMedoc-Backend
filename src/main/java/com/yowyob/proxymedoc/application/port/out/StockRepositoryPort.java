@@ -5,13 +5,40 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public interface StockRepositoryPort {
+
+    /** Résultat d'un mouvement appliqué : physique avant/après, bloqué et seuil au moment du mouvement. */
+    record EtatMouvement(int physiqueAvant, int physiqueApres, int bloque, int seuil) {
+
+        public int disponibleAvant() {
+            return Math.max(0, physiqueAvant - bloque);
+        }
+
+        public int disponibleApres() {
+            return Math.max(0, physiqueApres - bloque);
+        }
+    }
+
     Mono<Stock> findById(Long id);
+
     Mono<Stock> findByMedicamentIdAndPharmacieId(Long medicamentId, Long pharmacieId);
+
     Flux<Stock> findByPharmacieId(Long pharmacieId);
-    /** Stocks dont le disponible (quantité - bloqué) est strictement positif. */
-    Flux<Stock> findEnStock();
+
+    /** Offres réservables : actives, publiées, délivrables et avec du disponible. */
+    Flux<Stock> findReservables();
+
+    /**
+     * Enregistre l'offre (prix, visibilité, seuil…). Les quantités ne sont JAMAIS écrites ici : elles
+     * ne changent que par {@link #appliquerMouvement} (bloc 2) ou par le blocage des réservations (bloc 4).
+     */
     Mono<Stock> save(Stock stock);
-    Mono<Void> delete(Stock stock);
+
+    /**
+     * STK-02 : change le physique sous verrou, en une seule écriture conditionnelle. {@code cible}
+     * (inventaire) remplace le physique ; sinon {@code delta} s'y ajoute. Vide si le résultat serait
+     * inférieur au stock bloqué (ou négatif) : rien n'est modifié.
+     */
+    Mono<EtatMouvement> appliquerMouvement(Long stockId, Integer delta, Integer cible);
 
     /**
      * Réserve atomiquement {@code quantite} unités pour une réservation. Retourne {@code false}

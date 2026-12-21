@@ -50,4 +50,22 @@ public interface ProfilsUseCase {
      * {@code bearer} sert à créer l'organisation correspondante dans le Kernel.
      */
     Mono<ProfilCree> inscrire(DemandeInscription demande, Identite identite, String bearer);
+
+    /** IDN-03 : profil minimal du patient (null = inchangé, texte vide = effacé). */
+    record MajProfil(String nom, String prenom, String telephone, String dateNaissance) {
+    }
+
+    /** IDN-03 : met à jour le profil du patient connecté (aucune donnée médicale). */
+    Mono<Utilisateur> majProfilPatient(Utilisateur patient, MajProfil maj);
+
+    /**
+     * PHA-01 : un patient connecté demande l'ouverture d'une officine (fiche, position au Cameroun,
+     * agrément et registre de commerce obligatoires, 3 photos au plus). L'officine est EN_ATTENTE ;
+     * le demandeur en devient titulaire quand l'administrateur la valide. Une seule demande en attente.
+     * {@code bearer} sert à créer l'organisation correspondante dans le Kernel.
+     */
+    Mono<Pharmacie> demanderOfficine(Utilisateur demandeur, DemandeInscription demande, String bearer);
+
+    /** PHA-01 : demandes d'ouverture du compte, les plus récentes d'abord. */
+    Mono<List<Pharmacie>> mesDemandesOfficine(Utilisateur demandeur);
 }

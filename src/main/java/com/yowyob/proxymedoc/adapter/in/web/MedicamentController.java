@@ -114,16 +114,20 @@ public class MedicamentController {
         }).map(Payloads::medicamentDto);
     }
 
-    /** Stock, prix et seuil d'alerte d'un médicament du catalogue de la pharmacie connectée. */
+    /**
+     * Ancienne route, gardée pour le frontend : prix et seuil modifient l'offre ; une quantité absolue
+     * est enregistrée comme un INVENTAIRE (mouvement historisé). Préférer /api/officine/offres.
+     */
     @PutMapping("/{id}/stock")
     public Mono<Map<String, Object>> majStock(@PathVariable Long id, @RequestBody(required = false) StockRequest requete) {
         StockRequest r = requete != null ? requete : new StockRequest(null, null, null);
         return courant.requis()
                 .flatMap(u -> catalogue.majStock(u, id, r.quantiteDisponible(), xaf(r.prixUnitaire()), r.seuilAlerte()))
-                .map(s -> Map.<String, Object>of("success", true, "stock", s.quantite()));
+                .map(s -> Map.<String, Object>of("success", true, "stock", s.physique(), "disponible", s.disponible(),
+                        "bloque", s.bloque(), "prix", Payloads.prix(s)));
     }
 
-    /** Retire le médicament du catalogue de la pharmacie connectée. */
+    /** STK-05 : désactive l'offre (rien n'est supprimé ; POST /api/officine/offres/{id}/reactiver la rétablit). */
     @DeleteMapping("/{id}/stock")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public Mono<Void> retirer(@PathVariable Long id) {

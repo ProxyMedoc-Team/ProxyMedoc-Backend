@@ -353,8 +353,9 @@ Erreurs : 400 si la position est hors du Cameroun, 404 si la position de la phar
 { "statut": "VALIDEE", "motif": "Documents conformes" }
 ```
 
-`statut` : `VALIDEE`, `SUSPENDUE`, `REJETEE`, `EN_ATTENTE`. `motif` facultatif (255 caractères
-max). La pharmacie est notifiée.
+`statut` : `VALIDEE`, `SUSPENDUE` ou `REJETEE`, selon les règles d'agrément du bloc 1 (PHA-02,
+section 10 : transition interdite → 409). `motif` facultatif ici (255 caractères max), obligatoire
+sur les nouvelles routes `/api/admin/pharmacies/{id}/...`. La pharmacie est notifiée.
 
 Réponse : `{ "success": true, "message": "Statut mis à jour", "pharmacy": { pharmacie avec catalogue } }`
 
@@ -775,71 +776,262 @@ Autres changements :
 | POST | `/api/auth/refresh` | Public | { refreshToken } | IDN-02 | nouvelle |
 | POST | `/api/auth/logout` | Connecté |  | IDN-02 | nouvelle |
 | GET | `/api/auth/me` | Connecté |  | IDN-02 | existe |
-| GET | `/api/patients/me` | Patient |  | IDN-03 | nouvelle |
-| PUT | `/api/patients/me` | Patient |  | IDN-03 | nouvelle |
-| POST | `/api/habilitations` | Connecté | multipart : type, numéro, pièces | IDN-04 | nouvelle |
-| GET | `/api/habilitations/me` | Connecté |  | IDN-04 | nouvelle |
-| GET | `/api/admin/habilitations?statut=` | Admin |  | IDN-05 | nouvelle |
-| POST | `/api/admin/habilitations/{id}/valider` | Admin | { dateExpiration } | IDN-05 | nouvelle |
-| POST | `/api/admin/habilitations/{id}/rejeter` | Admin | { motif } | IDN-05 | nouvelle |
-| POST | `/api/admin/habilitations/{id}/suspendre` | Admin | { motif } | IDN-05 | nouvelle |
-| POST | `/api/admin/habilitations/{id}/reactiver` | Admin |  | IDN-05 | nouvelle |
-| GET | `/api/officine/personnel` | Titulaire |  | IDN-06 | nouvelle |
-| POST | `/api/officine/personnel` | Titulaire | invitation { email, role } | IDN-06 | nouvelle |
-| DELETE | `/api/officine/personnel/{id}` | Titulaire |  | IDN-06 | nouvelle |
-| GET | `/api/auth/contextes` | Connecté | patient + officines du compte | IDN-08 | nouvelle |
-| POST | `/api/auth/contexte` | Connecté | { pharmacieId \| null } | IDN-08 | nouvelle |
-| POST | `/api/pharmacies` | Connecté | multipart : fiche + agrément + RCCM | PHA-01 | nouvelle |
-| GET | `/api/admin/pharmacies?statut=` | Admin |  | PHA-02 | nouvelle |
-| POST | `/api/admin/pharmacies/{id}/valider` | Admin |  | PHA-02 | nouvelle |
-| POST | `/api/admin/pharmacies/{id}/rejeter` | Admin | { motif } | PHA-02 | nouvelle |
-| POST | `/api/admin/pharmacies/{id}/suspendre` | Admin | { motif } | PHA-02 | nouvelle |
-| POST | `/api/admin/pharmacies/{id}/rouvrir` | Admin |  | PHA-02 | nouvelle |
+| GET | `/api/patients/me` | Patient |  | IDN-03 | **fait** |
+| PUT | `/api/patients/me` | Patient | { nom, prenom, telephone, dateNaissance } | IDN-03 | **fait** |
+| POST | `/api/habilitations` | Médecin, Titulaire | multipart : numero, pieces (1 à 3), type facultatif | IDN-04 | **fait** |
+| GET | `/api/habilitations/me` | Connecté |  | IDN-04 | **fait** |
+| GET | `/api/admin/habilitations?statut=&page=&taille=` | Admin | DEMANDEE par défaut | IDN-05 | **fait** |
+| POST | `/api/admin/habilitations/{id}/valider` | Admin | { dateExpiration } | IDN-05 | **fait** |
+| POST | `/api/admin/habilitations/{id}/rejeter` | Admin | { motif } | IDN-05 | **fait** |
+| POST | `/api/admin/habilitations/{id}/suspendre` | Admin | { motif } | IDN-05 | **fait** |
+| GET | `/api/admin/habilitations/{id}/pieces/{n}` | Admin | pièce n° n (à partir de 1) | IDN-05 | **fait** |
+| POST | `/api/admin/habilitations/{id}/reactiver` | Admin |  | IDN-05 | **fait** |
+| GET | `/api/officine/personnel` | Titulaire |  | IDN-06 | **fait** |
+| POST | `/api/officine/personnel` | Titulaire | invitation { email, role } | IDN-06 | **fait** |
+| DELETE | `/api/officine/personnel/{id}` | Titulaire | annule une invitation ou retire un membre | IDN-06 | **fait** |
+| GET | `/api/invitations/me` | Connecté | invitations reçues en attente | IDN-06 | **fait** |
+| POST | `/api/invitations/{id}/accepter` | Connecté (l'invité) |  | IDN-06 | **fait** |
+| POST | `/api/invitations/{id}/refuser` | Connecté (l'invité) |  | IDN-06 | **fait** |
+| GET | `/api/auth/contextes` | Connecté | patient + officines du compte | IDN-08 | **fait** |
+| POST | `/api/auth/contexte` | Connecté | { pharmacieId \| null } | IDN-08 | **fait** |
+| POST | `/api/pharmacies` | Patient | multipart : fiche + agrément + RCCM | PHA-01 | **fait** |
+| GET | `/api/pharmacies/mes-demandes` | Connecté | demandes d'ouverture du compte | PHA-01 | **fait** |
+| GET | `/api/admin/pharmacies?statut=&page=&taille=` | Admin | EN_ATTENTE par défaut | PHA-02 | **fait** |
+| POST | `/api/admin/pharmacies/{id}/valider` | Admin |  | PHA-02 | **fait** |
+| POST | `/api/admin/pharmacies/{id}/rejeter` | Admin | { motif } | PHA-02 | **fait** |
+| POST | `/api/admin/pharmacies/{id}/suspendre` | Admin | { motif } | PHA-02 | **fait** |
+| POST | `/api/admin/pharmacies/{id}/rouvrir` | Admin |  | PHA-02 | **fait** |
 
 Sans route : 
-- IDN-07 : Pas de route : composant interne appelé par tous les blocs.
+- IDN-07 : Pas de route : composant interne appelé par tous les blocs (**fait**, voir plus bas).
+
+### Règles livrées (PHA-01, PHA-02, IDN-03 à IDN-08)
+
+**Demande d'ouverture d'officine (PHA-01)**
+
+- Un compte **patient** connecté (par exemple après la connexion Yowyob) envoie la fiche de
+  l'officine en multipart : `pharmacyName`, `latitude`, `longitude` (obligatoires, au Cameroun),
+  `pharmacyPhone`, `licence`, `rue`, `quartier`, `ville`, `pointRepere`, `adresse`, `horaires`,
+  `contact`, et les fichiers `agrementMinsante` et `fichierRc` (obligatoires), `pharmacyImages`
+  (3 au plus). Réponse **201** : la demande, au statut `EN_ATTENTE` (les documents ne sont pas
+  renvoyés, seulement `documentsFournis`).
+- Une seule demande en attente par compte (sinon 409) ; après un rejet, une nouvelle demande est
+  possible. L'organisation Yowyob correspondante est créée, et les administrateurs sont notifiés.
+- **À la validation** (PHA-02), le demandeur devient titulaire : son rôle passe à `pharmacie` et il
+  est rattaché à l'officine. Tant qu'elle n'est pas validée, il reste patient ; en cas de rejet, il
+  est notifié et voit le motif dans `GET /api/pharmacies/mes-demandes`.
+- L'inscription directe avec `"role": "pharmacie"` sur `/api/auth/register` reste possible pour
+  l'interface actuelle ; avec la connexion Yowyob (SSO), c'est cette route qu'il faut utiliser.
+
+**Agrément des officines (PHA-02)**
+
+```
+EN_ATTENTE ──valider──► VALIDEE ──suspendre (motif)──► SUSPENDUE ──rouvrir──► VALIDEE
+     └──rejeter (motif)──► REJETEE   (définitif : l'officine refait une demande)
+```
+
+- Toute autre transition répond **409** (`TRANSITION_INTERDITE`), de même que la seconde de deux
+  décisions simultanées : une seule gagne.
+- Le motif est obligatoire pour rejeter ou suspendre (255 caractères au plus) ; le titulaire est
+  notifié et le retrouve dans `motifStatut` sur `GET /api/pharmacies/me`.
+- Une officine non validée ou suspendue n'apparaît dans aucune liste ni recherche (fiche publique :
+  404) et ne reçoit ni réservation, ni ordonnance, ni partage.
+- Réponse des routes admin : fiche pharmacie admin (avec `agrementMinsante`, `fichierRc`,
+  `motifStatut`, `statutMajLe`, `statutMajPar`, `dateCreation`). Liste : page `{ contenu, page,
+  taille, total, pages }`, les plus anciennes demandes d'abord ; `statut=TOUTES` pour tout voir.
+- L'ancienne route `PATCH /api/pharmacies/{id}/status` suit les mêmes règles (VALIDEE vaut
+  « valider » depuis EN_ATTENTE et « rouvrir » depuis SUSPENDUE ; le retour à EN_ATTENTE n'est
+  plus possible), avec un motif facultatif.
+
+**Habilitations (IDN-04, IDN-05)**
+
+```
+DEMANDEE ──valider (dateExpiration)──► VALIDEE ──suspendre (motif)──► SUSPENDUE ──réactiver──► VALIDEE
+    └──rejeter (motif)──► REJETEE              └── date d'expiration passée ──► EXPIREE
+```
+
+- Le type se déduit du rôle : `MEDECIN` pour un compte médecin, `PHARMACIEN_TITULAIRE` pour un
+  compte pharmacie. Patient et admin : 403.
+- Une seule demande en cours (DEMANDEE, VALIDEE ou SUSPENDUE) par personne : sinon **409**. Après
+  un rejet ou une expiration, une nouvelle demande est possible.
+- `dateExpiration` (AAAA-MM-JJ, dans le futur) est obligatoire pour valider. L'habilitation reste
+  valide jusqu'à cette date incluse ; ensuite elle est `EXPIREE` sans intervention.
+- Un médecin n'émet une ordonnance (`POST /api/prescriptions/{id}/emettre`) que si son habilitation
+  est VALIDEE et non expirée : une suspension ou une expiration bloque **immédiatement** (403).
+- Les pièces (PDF, JPG, PNG, 10 Mo au plus) ne sont jamais servies sous `/uploads` : seul
+  l'administrateur les ouvre par `GET /api/admin/habilitations/{id}/pieces/{n}`.
+- Réponse : `{ id, type, numero, statut, valide, motif, dateExpiration, dateDemande, dateDecision,
+  nombrePieces }` ; l'admin reçoit en plus `pieces` (liens), `decidePar` et `titulaire`
+  `{ id, nom, email, telephone, role, pharmacieId }`.
+- Remplace la variable provisoire `MEDECINS_HABILITES`, supprimée.
+
+**Profil patient (IDN-03)**
+
+- `PUT /api/patients/me` : `null` ou absent = inchangé, `""` = effacé ; le nom ou le prénom reste
+  obligatoire. `dateNaissance` facultative (AAAA-MM-JJ, pas dans le futur). Aucune donnée médicale.
+- L'email est celui du compte Yowyob : il ne se modifie pas ici.
+
+**Contrôle d'accès commun (IDN-07)**
+
+Une seule règle pour toutes les routes, appliquée par le composant `ControleAcces` :
+
+| Cas | Réponse |
+|---|---|
+| Non connecté sur une route protégée | **401** |
+| Rôle insuffisant (patient sur une route officine, pharmacien sur une route admin…) | **403** |
+| Habilitation absente, suspendue ou expirée (émettre une ordonnance…) | **403** |
+| Objet d'un tiers (offre, médicament, réservation, ordonnance, garde d'une autre officine ou d'un autre patient ; officine non validée) | **404**, comme un objet absent : on ne révèle pas qu'il existe |
+
+- **Changement** : modifier l'offre ou la fiche médicament d'une autre officine répondait 403 ;
+  c'est désormais **404**. L'interface doit traiter 404 comme « introuvable ».
+- Les droits ne sont pas mis en cache : le profil est relu à chaque requête et l'habilitation à
+  chaque action, si bien qu'un retrait (suspension, perte du rôle) s'applique immédiatement.
+- Chaque refus 403 ou 404-tiers est journalisé (journal `proxymedoc.acces`, niveau WARN) : nature
+  (`403`, `403-role`, `404-tiers`), acteur (`#id/ROLE` ou `anonyme`), route et raison. Aucune
+  donnée personnelle (ni email, ni jeton) n'y figure. Les 401 (appels anonymes) ne le sont pas.
+
+**Personnel d'officine (IDN-06)**
+
+```
+INVITE ──accepter (l'invité)──► ACTIF ──retirer (titulaire)──► RETIRE
+  ├──refuser (l'invité)──► REFUSE
+  └──annuler (titulaire)──► ANNULE
+```
+
+- Le titulaire invite par email (`{ "email": "...", "role": "PREPARATEUR" | "TITULAIRE" }`, préparateur
+  par défaut). Le compte peut ne pas encore exister : l'invitation l'attend. S'il existe, il est
+  notifié. Réponse **201** : `{ id, utilisateurId, nom, email, telephone, role, statut, fondateur,
+  dateInvitation, dateReponse }`.
+- Refusé (**409**) : invitation ou membre déjà en cours pour cet email, compte médecin ou
+  administrateur, le titulaire fondateur lui-même, plus de 20 membres et invitations. Email invalide : 400.
+- Tant qu'il n'a pas accepté, l'invité n'a aucun droit. Une invitation adressée à un autre, ou un
+  membre d'une autre officine : **404**. Une seconde réponse à la même invitation : 409.
+- `GET /api/officine/personnel` : le titulaire fondateur (`fondateur: true`, `id: null`, non
+  retirable), puis les membres actifs et les invitations en attente.
+- Le retrait vaut **dès la requête suivante** du membre retiré (il retombe dans son contexte patient)
+  et il est notifié. Le titulaire et l'officine sont notifiés quand un invité rejoint l'équipe ; le
+  personnel actif reçoit les notifications de l'officine.
+
+| Action | Préparateur | Titulaire |
+|---|---|---|
+| Lire la fiche (`GET /api/pharmacies/me`), les horaires, les gardes | ✓ | ✓ |
+| Offres, stock, mouvements, alertes (`/api/officine/offres…`) | ✓ | ✓ |
+| Réservations de l'officine (accepter, refuser, préparer…) | ✓ | ✓ |
+| Modifier la fiche et les photos (`PUT /api/pharmacies/me…`) | 403 | ✓ |
+| Horaires, exceptions, gardes (création, suppression, annulation) | 403 | ✓ |
+| Personnel (`/api/officine/personnel`) | 403 | ✓ |
+| Ordonnances papier (liste vide ; fiche : 404 ; vérification, transcription : 403) | — | ✓ |
+| Ordonnances numériques partagées (`GET /api/prescriptions…`) | 403 | ✓ |
+| Habilitation de pharmacien titulaire | 403 | ✓ |
+
+Chaque action reste attribuée au compte personnel qui l'a faite (pas de code de session partagé).
+
+**Contexte actif (IDN-08)**
+
+- Une même personne peut être patiente et membre d'une ou plusieurs officines. Ses droits dépendent
+  du **contexte choisi** : `POST /api/auth/contexte` avec `{ "pharmacieId": 12 }` (une officine) ou
+  `{ "pharmacieId": null }` / corps vide (patient). Réponse : `{ success, user }`, le profil vu dans
+  le nouveau contexte.
+- Le choix est enregistré sur le compte : il vaut dès la requête suivante, sur tous les appareils,
+  sans nouveau jeton. Les règles d'accès (rôle, officine, titulaire ou préparateur) lisent ce
+  contexte à chaque requête.
+- `GET /api/auth/contextes` : `[{ role: "patient" | "pharmacie" | "medecin" | "admin", pharmacieId,
+  pharmacieNom, statutPharmacie, roleOfficine: "titulaire" | "preparateur", actif }]`. Le contexte
+  patient vient toujours en premier.
+- Officine dont on n'est pas membre actif : **404**. Médecin et administrateur n'ont qu'un contexte
+  (le choix répond 403). Un contexte devenu invalide (membre retiré) retombe sur le contexte par défaut.
+- Par défaut (rien de choisi) : un patient est patient, le titulaire fondateur est dans son officine.
+  Un préparateur invité doit donc choisir l'officine pour y agir.
+- `GET /api/auth/me` donne en plus `pharmacieId` et `roleOfficine` (`titulaire`, `preparateur` ou null).
 
 ## 11. Bloc 2 · Catalogue, stock et recherche
 
+> **Décision (décembre 2026) : catalogue propre à chaque officine.** Il n'y a pas de référentiel
+> commun : REF-01 à REF-03 sont abandonnés. Une **offre** est un médicament du catalogue d'une
+> officine, avec son prix et son stock ; **son identifiant est celui du médicament**.
+> Les routes marquées *faite (Bloc 2)* sont disponibles sur la branche `feature/bloc2-catalogue`.
+> Rôle « Officine » : pour l'instant le rôle `PHARMACIE` (titulaire et préparateur arriveront avec le bloc 1).
+
+**Stock.** Trois quantités : **physique** (en rayon), **bloqué** (réservé, géré par le bloc 4) et
+**disponible** = physique − bloqué. Le physique ne change **que par un mouvement** daté, signé et
+motivé : `ENTREE` (quantité > 0), `SORTIE` (quantité > 0, retirée), `AJUSTEMENT` (signé, ≠ 0),
+`INVENTAIRE` (la quantité comptée devient le physique). Un mouvement qui ferait descendre le
+physique sous le bloqué est refusé (**409**). L'écriture est atomique : 10 sorties simultanées
+sur 4 boîtes donnent exactement 4 succès.
+
+**Seuil (STK-03).** Quand le disponible atteint le seuil (ou passe dessous), puis quand il tombe à
+0, l'officine reçoit **une** notification (`RUPTURE_STOCK`), pas une à chaque mouvement.
+
+**Public (STK-04).** Jamais de quantité : `indicateur` = `DISPONIBLE`, `STOCK_FAIBLE` (disponible ≤
+seuil, ou ≤ 2 sans seuil), `RUPTURE` ou `NON_DELIVRABLE`, avec `prix` (XAF entiers) et `dateMaj`.
+Les offres désactivées ou non publiées sont invisibles ; seules les offres publiées, actives,
+délivrables et disponibles d'officines validées sortent dans la recherche.
+
+**État d'une officine (PHA-04).** `etat` = `OUVERTE`, `FERMEE`, `DE_GARDE` ou `INCONNU` (pas
+d'horaires), à l'heure du Cameroun. Ordre : garde **validée** en cours, puis exception du jour,
+puis semaine. Ajouté à `/api/pharmacies`, `/validated`, `/with-stocks`, `/{id}`, `/{id}/details`,
+`/me`, `/search` et `/api/recherche`. Les anciennes clés `garde` / `estDeGarde` valent désormais
+« garde validée en cours » (la case cochée dans `PUT /me` n'a plus d'effet sur l'affichage).
+
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/referentiel?q=&page=&taille=` | Public |  | REF-01 | nouvelle |
-| GET | `/api/referentiel/{id}` | Public |  | REF-01 | nouvelle |
-| POST | `/api/referentiel/propositions` | Titulaire |  | REF-02 | nouvelle |
-| GET | `/api/admin/referentiel/propositions` | Admin |  | REF-02 | nouvelle |
-| POST | `/api/admin/referentiel/propositions/{id}/publier` | Admin | { source, version, dateEffet } | REF-02 | nouvelle |
-| POST | `/api/admin/referentiel/propositions/{id}/rejeter` | Admin | { motif } | REF-02 | nouvelle |
-| GET | `/api/referentiel/suggestions?q=` | Public | 10 résultats max | REF-03 | nouvelle |
-| GET | `/api/officine/offres?page=` | Officine |  | STK-01 | nouvelle |
-| POST | `/api/officine/offres` | Titulaire | { referentielId, prix, publiee, delivrable, seuilAlerte } | STK-01 | nouvelle |
-| PUT | `/api/officine/offres/{id}` | Titulaire | prix, publiée, délivrable, seuil | STK-01 | nouvelle |
-| POST | `/api/officine/offres/{id}/mouvements` | Officine | { type, quantite, motif } | STK-02 | nouvelle |
-| GET | `/api/officine/offres/{id}/mouvements` | Officine |  | STK-02 | nouvelle |
-| GET | `/api/officine/stock?sousSeuil=` | Officine | physique, bloqué, disponible | STK-02 | nouvelle |
-| GET | `/api/pharmacies/{id}/offres` | Public | indicateur + prix + date de mise à jour | STK-04 | nouvelle |
-| POST | `/api/officine/offres/{id}/desactiver` | Titulaire |  | STK-05 | nouvelle |
-| POST | `/api/officine/offres/{id}/reactiver` | Titulaire |  | STK-05 | nouvelle |
-| GET | `/api/pharmacies` | Public | validées seulement | PHA-03 | existe |
-| GET | `/api/pharmacies/{id}` | Public | + état ouvert / fermé / de garde | PHA-03 | **à modifier** |
-| GET | `/api/pharmacies/me` | Officine |  | PHA-03 | existe |
-| PUT | `/api/pharmacies/me` | Titulaire |  | PHA-03 | existe |
-| PUT | `/api/pharmacies/me/photos` | Titulaire | multipart | PHA-03 | existe |
-| GET | `/api/pharmacies/{id}/horaires` | Public |  | PHA-04 | nouvelle |
-| GET | `/api/pharmacies/de-garde?date=` | Public |  | PHA-04 | nouvelle |
-| PUT | `/api/officine/horaires` | Titulaire | semaine + exceptions | PHA-04 | nouvelle |
-| POST | `/api/officine/gardes` | Titulaire | { debut, fin } | PHA-04 | nouvelle |
-| POST | `/api/admin/gardes/{id}/valider` | Admin |  | PHA-04 | nouvelle |
-| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } | PHA-04 | nouvelle |
-| GET | `/api/recherche?q=&lat=&lon=` | Public | remplace /api/pharmacies/search | REC-01 | nouvelle |
-| GET | `/api/recherche?…&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public |  | REC-02 | nouvelle |
+| GET | `/api/officine/offres?q=&etat=actives\|inactives\|toutes&sousSeuil=&page=&taille=` | Officine | page d'offres avec physique, bloqué, disponible | STK-01 | faite (Bloc 2) |
+| POST | `/api/officine/offres` | Officine | { denomination, dosage, formeGalenique, categorie, description, exigeOrdonnance, imageUrl, noticeUrl, **prix**, quantiteInitiale, seuilAlerte, publiee, delivrable } → 201 ; même dénomination+dosage+forme déjà au catalogue → 400 | STK-01 | faite (Bloc 2) |
+| GET | `/api/officine/offres/{id}` | Officine |  | STK-01 | faite (Bloc 2) |
+| PATCH | `/api/officine/offres/{id}` | Officine | { prix?, publiee?, delivrable?, seuilAlerte? } (le stock passe par les mouvements) | STK-01 | faite (Bloc 2) |
+| POST | `/api/officine/offres/{id}/mouvements` | Officine | { type, quantite, motif } → 201 { mouvement, offre, alerte } ; 409 si sous le bloqué | STK-02 | faite (Bloc 2) |
+| GET | `/api/officine/offres/{id}/mouvements?page=&taille=` | Officine | plus récent d'abord | STK-02 | faite (Bloc 2) |
+| GET | `/api/officine/alertes` | Officine | offres actives au seuil ou en rupture | STK-03 | faite (Bloc 2) |
+| GET | `/api/pharmacies/{id}/offres` | Public | indicateur, prix, dateMaj, reservable ; 404 si officine non validée | STK-04 | faite (Bloc 2) |
+| POST | `/api/officine/offres/{id}/desactiver` | Officine | rien n'est supprimé | STK-05 | faite (Bloc 2) |
+| POST | `/api/officine/offres/{id}/reactiver` | Officine |  | STK-05 | faite (Bloc 2) |
+| GET | `/api/pharmacies/{id}` | Public | + `etat` | PHA-04 | faite (Bloc 2) |
+| GET | `/api/pharmacies/{id}/horaires` | Public | { etat, semaine, exceptions (60 j), gardes validées à venir } | PHA-04 | faite (Bloc 2) |
+| GET | `/api/officine/horaires` | Officine | idem + toutes ses gardes | PHA-04 | faite (Bloc 2) |
+| PUT | `/api/officine/horaires` | Officine | { plages: [{ jour 1-7, ouverture "HH:mm", fermeture }] } ; remplace la semaine ; plusieurs plages par jour, sans chevauchement ; 24h/24 = 00:00-23:59 | PHA-04 | faite (Bloc 2) |
+| POST | `/api/officine/horaires/exceptions` | Officine | { date, fermee } ou { date, ouverture, fermeture, libelle } ; remplace l'exception du jour | PHA-04 | faite (Bloc 2) |
+| DELETE | `/api/officine/horaires/exceptions/{id}` | Officine | 204 | PHA-04 | faite (Bloc 2) |
+| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-03 | faite (Bloc 2) |
+| GET | `/api/officine/gardes` | Officine |  | PHA-03 | faite (Bloc 2) |
+| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-03 | faite (Bloc 2) |
+| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-03 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-03 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-03 | faite (Bloc 2) |
+| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-03 | faite (Bloc 2) |
+| GET | `/api/recherche?q=&lat=&lon=&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public | voir ci-dessous | REC-01, REC-02 | faite (Bloc 2) |
 | GET | `/api/geo/recherche?q=` | Public | choisir un quartier | REC-02 | existe |
 | GET | `/api/geo/inverse?lat=&lon=` | Public |  | REC-02 | existe |
-| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=` | Patient |  | REC-03 | nouvelle |
+| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=` | Patient | attend le bloc 3 | REC-03 | nouvelle |
 | GET | `/api/pharmacies/{id}/itineraire?lat=&lon=` | Public |  | REC-04 | existe |
 
+**`GET /api/recherche`.** `q` : 2 caractères au moins. `tri` par défaut : `combine` avec une position,
+`prix` sinon ; `distance`, `combine` et `rayon` (km, ≤ 100) exigent `lat` et `lon` au Cameroun
+(sinon 400). `quartier` ignore accents, casse et ponctuation (« mvog ada » = « Mvog-Ada »). Le dosage
+demandé passe d'abord ; à égalité, l'ordre est stable (id officine puis médicament), donc les
+pages ne se recouvrent pas. Réponse : `{ contenu, page, taille, total, pages }` ; chaque élément :
+`medicamentId, denomination, dosage, formeGalenique, categorie, exigeOrdonnance, imageUrl, prix,
+indicateur, dateMaj, dosageCorrespond, pharmacieId, pharmacieNom, quartier, adresseComplete, telephone,
+latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score, etat`.
+
+**Anciennes routes, gardées pour le frontend actuel** (même format, comportement aligné) :
+
+- `PUT /api/medicaments/{id}/stock` : prix arrondi au franc ; une `quantiteDisponible` différente
+  devient un mouvement `INVENTAIRE` (409 si sous le bloqué). Réponse `{ success, stock (physique),
+  disponible, bloque, prix }`.
+- `DELETE /api/medicaments/{id}/stock` : **désactive** l'offre (204) ; plus de suppression.
+- `POST /api/medicaments`, `/with-files` : le stock initial passe par un mouvement `ENTREE`.
+- `meds` de `/api/pharmacies/{id}/details`, `/with-stocks` et `med` de `/search` : offres visibles
+  seulement ; `stock` = **disponible** (et non plus le physique) ; ajout de `indicateur` et `dateMaj` ;
+  `prix` entier. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
+  `disponible`, `bloque`, `seuilAlerte`, `publiee`, `delivrable`, `active`.
+- `/api/pharmacies/search` et `POST /api/reservations` ne retiennent que les offres réservables.
+
+À faire côté frontend : passer à `/api/recherche` et `/api/pharmacies/{id}/offres`, qui n'exposent
+jamais la quantité (le frontend actuel affiche encore « X en stock » à partir de `stock`).
+
 Sans route : 
-- REF-04 : Pas de route : données chargées au démarrage (DEMO_DATA_ENABLED).
-- STK-03 : Pas de route propre : champ seuilAlerte de STK-01 ; l'alerte part par le bloc 5.
+- REF-01 à REF-03 : abandonnés (catalogue propre à chaque officine).
+- REF-04 : données de démonstration au démarrage (DEMO_DATA_ENABLED), stock et horaires compris.
 
 ## 12. Bloc 3 · Ordonnances
 
@@ -875,9 +1067,9 @@ Sans route :
 - **Qui voit quoi** : le médecin voit les ordonnances qu'il a rédigées ; le patient, les siennes une
   fois émises (jamais les brouillons) ; l'officine, seulement celle qui lui est transmise, tant
   qu'elle est active. L'administrateur n'y a jamais accès (403). Tout autre cas répond 404.
-- **Habilitation (provisoire)** : en attendant les habilitations du bloc 1 (IDN-04/05), un médecin
-  peut émettre si son compte a le rôle `medecin` (inscription avec `"role": "medecin"`) **et** si son
-  email figure dans la variable `MEDECINS_HABILITES`. Sinon : 403.
+- **Habilitation** : un médecin n'émet que si son compte a le rôle `medecin` **et** une habilitation
+  `MEDECIN` validée par l'administrateur, non suspendue et non expirée (bloc 1, IDN-04/05 :
+  `POST /api/habilitations`). Sinon : 403.
 - **Lignes** : `referentielId` désigne un médicament du référentiel. Provisoirement, c'est l'`id` d'un
   médicament de `/api/medicaments`, en attendant le référentiel commun du bloc 2 (REF-01). 20 lignes
   au plus ; quantité de 1 à 999 ; `posologie` et `unite` obligatoires.

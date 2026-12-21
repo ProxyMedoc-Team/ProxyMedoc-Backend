@@ -23,6 +23,65 @@ public class Utilisateur {
     /** Pharmacie gérée (rôle PHARMACIE uniquement). */
     private Long pharmacieId;
     private LocalDate dateInscription;
+    /** IDN-03 : facultative. Aucune donnée médicale n'est stockée dans le profil. */
+    private LocalDate dateNaissance;
+    /** IDN-08 : contexte choisi ({@code PATIENT}, {@code OFFICINE:<id>}) ; null = contexte par défaut. */
+    private String contexteActif;
+
+    public static final int NOM_MAX = 100;
+    private static final java.util.regex.Pattern TELEPHONE = java.util.regex.Pattern.compile("^\\+?[0-9 .-]{6,20}$");
+
+    /**
+     * IDN-03 : met à jour le profil minimal. null = inchangé ; texte vide = effacé (sauf le nom,
+     * obligatoire avec le prénom). L'email reste celui du compte Yowyob : il ne se modifie pas ici.
+     */
+    public void majProfil(String nom, String prenom, String telephone, String dateNaissance, LocalDate aujourdHui) {
+        String nouveauNom = nom == null ? this.nom : texte(nom, "Le nom");
+        String nouveauPrenom = prenom == null ? this.prenom : texte(prenom, "Le prénom");
+        if ((nouveauNom == null || nouveauNom.isEmpty()) && (nouveauPrenom == null || nouveauPrenom.isEmpty())) {
+            throw new IllegalArgumentException("Le nom ou le prénom est requis");
+        }
+        String nouveauTel = this.telephone;
+        if (telephone != null) {
+            String t = telephone.trim();
+            if (!t.isEmpty() && !TELEPHONE.matcher(t).matches()) {
+                throw new IllegalArgumentException("Numéro de téléphone invalide (chiffres, espaces, + et - uniquement)");
+            }
+            nouveauTel = t.isEmpty() ? null : t;
+        }
+        LocalDate nouvelleDate = this.dateNaissance;
+        if (dateNaissance != null) {
+            String d = dateNaissance.trim();
+            if (d.isEmpty()) {
+                nouvelleDate = null;
+            } else {
+                try {
+                    nouvelleDate = LocalDate.parse(d);
+                } catch (java.time.format.DateTimeParseException e) {
+                    throw new IllegalArgumentException("Date de naissance invalide (format AAAA-MM-JJ)");
+                }
+                if (nouvelleDate.isAfter(aujourdHui) || nouvelleDate.isBefore(aujourdHui.minusYears(130))) {
+                    throw new IllegalArgumentException("Date de naissance invalide");
+                }
+            }
+        }
+        this.nom = vide(nouveauNom);
+        this.prenom = vide(nouveauPrenom);
+        this.telephone = nouveauTel;
+        this.dateNaissance = nouvelleDate;
+    }
+
+    private static String texte(String valeur, String libelle) {
+        String v = valeur.trim();
+        if (v.length() > NOM_MAX) {
+            throw new IllegalArgumentException(libelle + " ne doit pas dépasser " + NOM_MAX + " caractères");
+        }
+        return v;
+    }
+
+    private static String vide(String v) {
+        return v == null || v.isEmpty() ? null : v;
+    }
 
     public boolean estAdmin() {
         return role == Role.ADMIN;
@@ -37,6 +96,51 @@ public class Utilisateur {
     }
 
     /** Vrai si l'utilisateur est un pharmacien qui gère cette pharmacie. */
+    /**
+     * IDN-06 : rôle dans l'officine courante. Le profil d'un pharmacien (rôle PHARMACIE rattaché à
+     * une officine) est celui du titulaire qui l'a ouverte ; un membre invité agit à travers
+     * {@link UtilisateurEnContexte}. null hors officine.
+     */
+    public RoleOfficine roleOfficine() {
+        return role == Role.PHARMACIE && pharmacieId != null ? RoleOfficine.TITULAIRE : null;
+    }
+
+    public boolean estTitulaire() {
+        return roleOfficine() == RoleOfficine.TITULAIRE;
+    }
+
+    /** Rôle et officine du compte tels qu'enregistrés, indépendamment du contexte choisi. */
+    public Role roleDuCompte() {
+        return role;
+    }
+
+    public Long pharmacieDuCompte() {
+        return pharmacieId;
+    }
+
+    /**
+     * IDN-08 : le même compte vu dans un autre contexte (rôle, officine, rôle dans l'officine). La vue
+     * n'est jamais enregistrée telle quelle : la persistance réécrit le rôle et l'officine du compte.
+     */
+    public Utilisateur enContexte(Role roleEffectif, Long pharmacieEffective, RoleOfficine roleDansOfficine) {
+        return new UtilisateurEnContexte(this, roleEffectif, pharmacieEffective, roleDansOfficine);
+    }
+
+    /** Copie de tous les champs (sous-classes : vue en contexte). */
+    protected void copierDepuis(Utilisateur o) {
+        this.id = o.id;
+        this.kernelSubject = o.kernelSubject;
+        this.email = o.email;
+        this.nom = o.nom;
+        this.prenom = o.prenom;
+        this.telephone = o.telephone;
+        this.role = o.role;
+        this.pharmacieId = o.pharmacieId;
+        this.dateInscription = o.dateInscription;
+        this.dateNaissance = o.dateNaissance;
+        this.contexteActif = o.contexteActif;
+    }
+
     public boolean gere(Long idPharmacie) {
         return role == Role.PHARMACIE && pharmacieId != null && Objects.equals(pharmacieId, idPharmacie);
     }
@@ -117,5 +221,21 @@ public class Utilisateur {
 
     public void setDateInscription(LocalDate dateInscription) {
         this.dateInscription = dateInscription;
+    }
+
+    public LocalDate getDateNaissance() {
+        return dateNaissance;
+    }
+
+    public void setDateNaissance(LocalDate dateNaissance) {
+        this.dateNaissance = dateNaissance;
+    }
+
+    public String getContexteActif() {
+        return contexteActif;
+    }
+
+    public void setContexteActif(String contexteActif) {
+        this.contexteActif = contexteActif;
     }
 }

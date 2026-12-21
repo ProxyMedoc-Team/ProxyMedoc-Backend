@@ -12,4 +12,14 @@ interface PharmacieR2dbcRepository extends ReactiveCrudRepository<PharmacieEntit
     Flux<PharmacieEntity> findByStatutOrderByNom(String statut);
     @Query("SELECT COUNT(*) FROM pharmacie WHERE statut = :statut")
     Mono<Long> countByStatut(String statut);
+
+    /** File d'attente de l'admin : les plus anciennes demandes d'abord. */
+    @Query("SELECT * FROM pharmacie WHERE statut = :statut ORDER BY date_creation NULLS FIRST, id LIMIT :limite OFFSET :decalage")
+    Flux<PharmacieEntity> pageParStatut(String statut, int limite, long decalage);
+
+    @Query("SELECT * FROM pharmacie WHERE demandeur_id = :demandeurId ORDER BY date_creation DESC, id DESC")
+    Flux<PharmacieEntity> parDemandeur(Long demandeurId);
+
+    @Query("SELECT * FROM pharmacie ORDER BY date_creation NULLS FIRST, id LIMIT :limite OFFSET :decalage")
+    Flux<PharmacieEntity> page(int limite, long decalage);
 }

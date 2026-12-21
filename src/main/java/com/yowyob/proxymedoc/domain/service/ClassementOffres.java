@@ -25,6 +25,28 @@ public final class ClassementOffres {
     private ClassementOffres() {
     }
 
+    /** REC-02 : ordre des résultats. COMBINE = score 50 % distance / 50 % prix. */
+    public enum Tri {
+        DISTANCE, PRIX, COMBINE;
+
+        public static Tri de(String valeur, boolean avecPosition) {
+            if (valeur == null || valeur.isBlank()) {
+                return avecPosition ? COMBINE : PRIX;
+            }
+            Tri tri;
+            try {
+                tri = valueOf(valeur.trim().toUpperCase(java.util.Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                throw new IllegalArgumentException("tri doit valoir distance, prix ou combine");
+            }
+            if (tri != PRIX && !avecPosition) {
+                throw new IllegalArgumentException("Le tri par " + tri.name().toLowerCase(java.util.Locale.ROOT)
+                        + " demande une position (lat, lon) au Cameroun");
+            }
+            return tri;
+        }
+    }
+
     /** Un médicament en stock dans une pharmacie. */
     public record Offre(Stock stock, Medicament medicament, Pharmacie pharmacie) {
     }
@@ -79,8 +101,26 @@ public final class ClassementOffres {
                     return new OffreClassee(e.offre(), e.distance(), e.distanceSource(), e.dosageMatch(), e.prix(),
                             POIDS_DISTANCE * d + POIDS_PRIX * p);
                 })
-                .sorted(Comparator.comparing((OffreClassee e) -> !e.dosageMatch()).thenComparingDouble(OffreClassee::score))
+                .sorted(comparateur(Tri.COMBINE))
                 .toList();
+    }
+
+    /** REC-02 : tri stable (à égalité, toujours le même ordre : la pagination ne saute ni ne répète rien). */
+    public static List<OffreClassee> trier(List<OffreClassee> offres, Tri tri) {
+        return offres.stream().sorted(comparateur(tri)).toList();
+    }
+
+    static Comparator<OffreClassee> comparateur(Tri tri) {
+        Comparator<OffreClassee> dosage = Comparator.comparing((OffreClassee e) -> !e.dosageMatch());
+        Comparator<OffreClassee> principal = switch (tri) {
+            case DISTANCE -> dosage.thenComparingDouble(OffreClassee::distance).thenComparingDouble(OffreClassee::prix);
+            case PRIX -> dosage.thenComparingDouble(OffreClassee::prix).thenComparingDouble(OffreClassee::distance);
+            case COMBINE -> dosage.thenComparingDouble(OffreClassee::score).thenComparingDouble(OffreClassee::distance)
+                    .thenComparingDouble(OffreClassee::prix);
+        };
+        return principal
+                .thenComparing(e -> e.offre().pharmacie().getId(), Comparator.nullsLast(Comparator.naturalOrder()))
+                .thenComparing(e -> e.offre().medicament().getId(), Comparator.nullsLast(Comparator.naturalOrder()));
     }
 
     static boolean correspond(String denomination, String requete, List<String> mots) {

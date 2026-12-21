@@ -1,5 +1,10 @@
 package com.yowyob.proxymedoc.application.service;
 
+import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
+import reactor.core.publisher.Flux;
+import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
+import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
+import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.contains;
@@ -40,8 +45,12 @@ class ProfilServiceTest {
         notificateur = mock(Notificateur.class);
         OrganisationKernelPort organisations = mock(OrganisationKernelPort.class);
         when(organisations.creer(any(), any())).thenReturn(Mono.empty());
-        service = new ProfilService(utilisateurs, pharmacies, mock(StockageFichiersPort.class), organisations,
-                notificateur, List.of("Admin@ProxyMedoc.cm"));
+        StockageFichiersPort fichiers = mock(StockageFichiersPort.class);
+        when(fichiers.stocker(any(), any(), any(), any())).thenReturn(Mono.just("/uploads/pharmacies/documents/x.pdf"));
+        when(pharmacies.parDemandeur(any())).thenReturn(Flux.empty());
+        service = new ProfilService(utilisateurs, pharmacies, fichiers, organisations,
+                notificateur, List.of("Admin@ProxyMedoc.cm"),
+                new ResolutionContexte(org.mockito.Mockito.mock(com.yowyob.proxymedoc.application.port.out.MembreOfficineRepositoryPort.class)));
         when(utilisateurs.findByKernelSubject(any())).thenReturn(Mono.empty());
         when(utilisateurs.findByEmail(any())).thenReturn(Mono.empty());
         when(utilisateurs.save(any())).thenAnswer(inv -> {
@@ -143,5 +152,58 @@ class ProfilServiceTest {
     void sansEmailDansLeJetonLaSaisieNePromeutJamaisAdmin() {
         var cree = service.inscrire(demandeAvecEmail("patient", "admin@proxymedoc.cm"), new Identite("kernel-6", null), "jeton").block();
         assertThat(cree.utilisateur().getRole()).isEqualTo(Role.PATIENT);
+    }
+
+    // ------------------------------------------------------------------ PHA-01 : demande d'ouverture
+
+    private static final FichierEnvoye PDF = new FichierEnvoye("doc.pdf", "%PDF-1.4".getBytes());
+
+    private static DemandeInscription officine(Double lat, Double lon, FichierEnvoye agrement, FichierEnvoye rc) {
+        return new DemandeInscription("pharmacie", null, null, null, null, "Pharmacie du Lac", "690000001",
+                "LIC-9", null, "Rue du Lac", "Bastos", "Yaoundé", null, lat, lon, null, false, null,
+                agrement, rc, List.of());
+    }
+
+    @Test
+    void unPatientDemandeUneOfficineQuiResteEnAttente() {
+        Pharmacie p = service.demanderOfficine(patient(1), officine(3.87, 11.51, PDF, PDF), "jeton").block();
+        assertThat(p.getStatut()).isEqualTo(StatutPharmacie.EN_ATTENTE);
+        assertThat(p.getDemandeurId()).isEqualTo(1L);
+        assertThat(p.getAgrementMinsante()).isNotNull();
+        // Le demandeur ne devient titulaire qu'à la validation : son profil n'est pas touché ici.
+        verify(utilisateurs, never()).save(any());
+        verify(notificateur).notifierAdmins(eq(TypeNotification.COMPTE), contains("demande d'ouverture d'officine : « Pharmacie du Lac »"));
+    }
+
+    @Test
+    void lesDocumentsEtLaPositionSontObligatoires() {
+        StepVerifier.create(service.demanderOfficine(patient(1), officine(3.87, 11.51, PDF, null), "j"))
+                .expectErrorMatches(e -> e.getMessage().contains("registre de commerce")).verify();
+        StepVerifier.create(service.demanderOfficine(patient(1), officine(null, null, PDF, PDF), "j"))
+                .expectErrorMatches(e -> e.getMessage().contains("carte")).verify();
+        StepVerifier.create(service.demanderOfficine(patient(1), officine(48.85, 2.35, PDF, PDF), "j"))
+                .expectErrorMatches(e -> e.getMessage().contains("Cameroun")).verify();
+        verify(pharmacies, never()).save(any());
+    }
+
+    @Test
+    void uneSeuleDemandeEnAttente() {
+        when(pharmacies.parDemandeur(1L)).thenReturn(Flux.just(pharmacie(10, StatutPharmacie.EN_ATTENTE)));
+        StepVerifier.create(service.demanderOfficine(patient(1), officine(3.87, 11.51, PDF, PDF), "j"))
+                .expectError(TransitionInterditeException.class).verify();
+    }
+
+    @Test
+    void apresUnRejetUneNouvelleDemandeEstPossible() {
+        when(pharmacies.parDemandeur(1L)).thenReturn(Flux.just(pharmacie(10, StatutPharmacie.REJETEE)));
+        assertThat(service.demanderOfficine(patient(1), officine(3.87, 11.51, PDF, PDF), "j").block()).isNotNull();
+    }
+
+    @Test
+    void unPharmacienOuUnMedecinNeDemandePasDOfficine() {
+        StepVerifier.create(service.demanderOfficine(pharmacien(2, 10L), officine(3.87, 11.51, PDF, PDF), "j"))
+                .expectError(AccesRefuseException.class).verify();
+        StepVerifier.create(service.demanderOfficine(medecin(4), officine(3.87, 11.51, PDF, PDF), "j"))
+                .expectError(AccesRefuseException.class).verify();
     }
 }

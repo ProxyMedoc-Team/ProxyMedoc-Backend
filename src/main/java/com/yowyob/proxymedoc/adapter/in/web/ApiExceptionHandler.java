@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import org.springframework.web.server.ServerWebExchange;
+import com.yowyob.proxymedoc.domain.exception.RessourceMasqueeException;
+import com.yowyob.proxymedoc.adapter.in.web.security.JournalAcces;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -16,6 +19,7 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebInputException;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.ConflitVersionException;
+import com.yowyob.proxymedoc.domain.exception.EmailNonVerifieException;
 import com.yowyob.proxymedoc.domain.exception.FichierTropVolumineuxException;
 import com.yowyob.proxymedoc.domain.exception.IdentifiantsInvalidesException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
@@ -99,9 +103,24 @@ public class ApiExceptionHandler {
         return reponse(HttpStatus.UNAUTHORIZED, "IDENTIFIANTS_INVALIDES", e.getMessage(), null);
     }
 
+    /** Le frontend reconnaît ce cas au code EMAIL_NON_VERIFIE (afficher « vérifiez votre email »). */
+    @ExceptionHandler(EmailNonVerifieException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> emailNonVerifie(EmailNonVerifieException e) {
+        return reponse(HttpStatus.FORBIDDEN, "EMAIL_NON_VERIFIE", e.getMessage(), null);
+    }
+
+    /** IDN-07 : refus journalisé (acteur, route, raison). */
     @ExceptionHandler(AccesRefuseException.class)
-    public Mono<ResponseEntity<Map<String, Object>>> acces(AccesRefuseException e) {
-        return reponse(HttpStatus.FORBIDDEN, "ACCES_REFUSE", e.getMessage(), null);
+    public Mono<ResponseEntity<Map<String, Object>>> acces(AccesRefuseException e, ServerWebExchange exchange) {
+        return JournalAcces.refus(exchange, "403", e.getMessage())
+                .then(reponse(HttpStatus.FORBIDDEN, "ACCES_REFUSE", e.getMessage(), null));
+    }
+
+    /** IDN-07 : objet d'un tiers, répondu comme absent (404) mais journalisé comme un refus. */
+    @ExceptionHandler(RessourceMasqueeException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> masquee(RessourceMasqueeException e, ServerWebExchange exchange) {
+        return JournalAcces.refus(exchange, "404-tiers", e.action() + " : " + e.getMessage())
+                .then(reponse(HttpStatus.NOT_FOUND, "INTROUVABLE", e.getMessage(), null));
     }
 
     /** Ressource absente ou non visible par l'utilisateur (on ne révèle pas son existence). */
