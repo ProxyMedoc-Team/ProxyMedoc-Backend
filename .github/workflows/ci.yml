@@ -1,22 +1,20 @@
-# Vérifie chaque push et chaque pull request : contrat de l'infrastructure de production,
-# compilation et tests (JUnit 5, Testcontainers PostgreSQL 18).
+# Vérifie chaque push : contrat de l'infrastructure de production, compilation et tests
+# (JUnit 5, Testcontainers PostgreSQL 18). Les pull request automatiques ne déclenchent pas
+# d'événement pull_request fiable via GITHUB_TOKEN : le check est attaché au push du commit.
 # Le job s'appelle « test » : c'est le nom à déclarer comme check requis si main est protégée.
 name: CI
 
 on:
   push:
     branches: ['**']
-  pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # Un push et la pull request d'une même branche partagent le même groupe : un seul run par
-  # commit. Pour un fork, le groupe est propre au fork.
-  group: ci-${{ github.event.pull_request.head.repo.full_name || github.repository }}-${{ github.head_ref || github.ref_name }}
-  # Ne jamais annuler un run sur main ; sur les branches, on garde le dernier push.
+  # Un seul run par branche : un nouveau push annule le précédent (jamais sur main).
+  group: ci-${{ github.repository }}-${{ github.ref_name }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
