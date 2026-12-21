@@ -366,5 +366,30 @@ verifier(r.s === 200 && r.d.length === 1 && r.d[0].role === 'medecin', 'un méde
 r = await appel('POST', '/api/auth/contexte', { jeton: medecin, json: {} });
 verifier(r.s === 403, 'un médecin ne change pas de contexte', r);
 
+// ---------- IDN-02 : rafraîchissement et déconnexion ----------
+r = await appel('POST', '/api/auth/login', { json: { email: `p.${run}@test.cm`, password: MDP } });
+verifier(r.s === 200 && r.d.token && r.d.refreshToken, 'connexion : jeton d\'accès et jeton de rafraîchissement', r);
+const rt1 = r.d.refreshToken;
+r = await appel('POST', '/api/auth/refresh', { json: { refreshToken: rt1 } });
+verifier(r.s === 200 && r.d.token && r.d.refreshToken && r.d.refreshToken !== rt1 && r.d.user?.id === patientId,
+  'refresh : nouveaux jetons et profil', r);
+const acces2 = r.d.token, rt2 = r.d.refreshToken;
+r = await appel('GET', '/api/auth/me', { jeton: acces2 });
+verifier(r.s === 200, 'le nouveau jeton d\'accès fonctionne', r);
+r = await appel('POST', '/api/auth/refresh', { json: { refreshToken: rt1 } });
+verifier(r.s === 401, 'un jeton de rafraîchissement déjà utilisé est refusé', r);
+r = await appel('POST', '/api/auth/refresh', { json: {} });
+verifier(r.s === 400, 'refresh sans jeton : 400', r);
+r = await appel('GET', '/api/auth/me', { jeton: rt2 });
+verifier(r.s === 401, 'un jeton de rafraîchissement ne sert pas de jeton d\'accès', r);
+r = await appel('POST', '/api/auth/logout', { jeton: 'jeton.expire.invalide', json: { refreshToken: rt2 } });
+verifier(r.s === 200 && r.d.success, 'déconnexion, même avec un jeton d\'accès invalide dans l\'en-tête', r);
+r = await appel('POST', '/api/auth/refresh', { json: { refreshToken: rt2 } });
+verifier(r.s === 401, 'après déconnexion, le jeton de rafraîchissement est révoqué', r);
+r = await appel('POST', '/api/auth/logout', { json: { refreshToken: rt2 } });
+verifier(r.s === 200, 'déconnexion répétée : toujours 200', r);
+r = await appel('POST', '/api/auth/login', { jeton: 'jeton.expire.invalide', json: { email: `p.${run}@test.cm`, password: MDP } });
+verifier(r.s === 200, 'connexion possible même avec un vieux jeton dans l\'en-tête', r);
+
 console.log(`\n${ok} OK, ${ko} échec(s)`);
 process.exit(ko ? 1 : 0);

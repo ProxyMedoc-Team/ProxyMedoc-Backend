@@ -101,6 +101,8 @@ au programme (ne pas tester le texte de `message`) :
 |---|---|---|---|
 | POST | `/api/auth/login` | Public | Connexion |
 | POST | `/api/auth/register` | Public | Inscription patient ou pharmacien |
+| POST | `/api/auth/refresh` | Public | Nouveaux jetons à partir du `refreshToken` |
+| POST | `/api/auth/logout` | Public | Déconnexion (révoque le `refreshToken`) |
 | GET | `/api/auth/me` | Connecté | Profil de l'utilisateur connecté |
 
 ### POST `/api/auth/login`
@@ -116,7 +118,7 @@ Réponse 200 :
   "success": true,
   "message": "Connexion réussie",
   "token": "eyJhbGciOi...",
-  "refreshToken": null,
+  "refreshToken": "dGhpcy1pcy1vcGFxdWU...",
   "type": "Bearer",
   "user": { "id": 1, "role": "patient", "name": "E2E Patient", "email": "patient@test.cm" },
   "profilRequis": false
@@ -129,6 +131,29 @@ Réponse 200 :
 > jeton** reçu (le compte n'est pas recréé, seul le profil l'est).
 
 Erreurs : 400 si un champ manque, 401 si les identifiants sont faux.
+
+### POST `/api/auth/refresh` (IDN-02)
+
+```json
+{ "refreshToken": "dGhpcy1pcy1vcGFxdWU..." }
+```
+
+Réponse 200 : même format que la connexion (`token`, `refreshToken`, `user`, `profilRequis`). Le
+`refreshToken` **peut changer** : toujours garder celui de la dernière réponse (en mode
+développement, chaque jeton ne sert qu'une fois). 401 si le jeton est inconnu, expiré ou révoqué :
+renvoyer vers la page de connexion. Relayé vers `POST /api/auth/refresh` du Kernel.
+
+### POST `/api/auth/logout` (IDN-02)
+
+```json
+{ "refreshToken": "dGhpcy1pcy1vcGFxdWU..." }
+```
+
+En-tête `Authorization: Bearer <token>` facultatif (relayé au Kernel). Réponse 200
+`{ "success": true, "message": "Déconnexion réussie" }`, **même si les jetons sont déjà
+invalides** : le frontend efface ses jetons dans tous les cas. Le `refreshToken` est révoqué ; le
+jeton d'accès, de courte durée, expire de lui-même. Un jeton d'accès expiré dans l'en-tête ne
+bloque ni `/login`, ni `/refresh`, ni `/logout`.
 
 ### POST `/api/auth/register`
 
@@ -773,8 +798,8 @@ Autres changements :
 | POST | `/api/auth/verify` | Public | { contact, code } | IDN-01 | nouvelle |
 | POST | `/api/auth/verify/renvoyer` | Public |  | IDN-01 | nouvelle |
 | POST | `/api/auth/login` | Public |  | IDN-02 | existe |
-| POST | `/api/auth/refresh` | Public | { refreshToken } | IDN-02 | nouvelle |
-| POST | `/api/auth/logout` | Connecté |  | IDN-02 | nouvelle |
+| POST | `/api/auth/refresh` | Public | { refreshToken } → nouveaux jetons ; 401 si invalide ; relais Kernel | IDN-02 | **fait** |
+| POST | `/api/auth/logout` | Public | { refreshToken } (+ jeton d'accès facultatif) ; toujours 200 ; relais Kernel | IDN-02 | **fait** |
 | GET | `/api/auth/me` | Connecté |  | IDN-02 | existe |
 | GET | `/api/patients/me` | Patient |  | IDN-03 | **fait** |
 | PUT | `/api/patients/me` | Patient | { nom, prenom, telephone, dateNaissance } | IDN-03 | **fait** |
