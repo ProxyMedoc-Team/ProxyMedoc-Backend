@@ -202,6 +202,22 @@ verifier(r.s === 404, 'une officine à qui l\'ordonnance n\'est pas transmise : 
 await appel('POST', `/api/officine/offres/${medId3}/desactiver`, { jeton: t3 });
 r = await appel('GET', `/api/prescriptions/${p1}/correspondances`, { jeton: t3 });
 verifier(r.s === 200 && r.d[0].offre === null, 'offre désactivée : plus de correspondance', r.d);
+
+// ---------- REC-03 : officines qui couvrent l'ordonnance du patient ----------
+r = await appel('GET', `/api/recherche/ordonnance/${p1}?lat=3.8930&lon=11.5130`, { jeton: patient });
+verifier(r.s === 200 && r.d.some(c => c.pharmacieId === ph1 && c.complete && c.prixTotal === 3000) && !r.d.some(c => c.pharmacieId === ph3),
+  'REC-03 : l\'officine 1 couvre l\'ordonnance (2 × 1500 F) ; l\'offre désactivée de l\'officine 3 ne compte pas', r.d);
+verifier(r.d.every(c => c.lignes.every(l => !('disponible' in l) && !('stock' in l))), 'REC-03 : aucune quantité en stock dans la réponse (STK-04)', r.d);
+await appel('POST', `/api/officine/offres/${medId3}/reactiver`, { jeton: t3 });
+r = await appel('GET', `/api/recherche/ordonnance/${p1}`, { jeton: patient });
+const c3 = r.d.find(c => c.pharmacieId === ph3);
+verifier(r.s === 200 && c3?.complete && c3.lignes[0].medicamentId === medId3 && c3.lignes[0].indicateur && c3.prixTotal === 2800,
+  'REC-03 : l\'officine 3, qui a saisi le produit autrement, couvre aussi (2 × 1400 F)', r.d);
+verifier(r.d.findIndex(c => c.pharmacieId === ph3) < r.d.findIndex(c => c.pharmacieId === ph1), 'REC-03 : sans position, la moins chère d\'abord', r.d.map(c => c.pharmacieId));
+r = await appel('GET', `/api/recherche/ordonnance/${p1}`, { jeton: medecin });
+verifier(r.s === 403, 'REC-03 : réservé au patient', r);
+r = await appel('GET', `/api/recherche/ordonnance/${p1}`);
+verifier(r.s === 401, 'REC-03 : connexion requise', r);
 r = await appel('POST', `/api/admin/habilitations/${habPharma}/rejeter`, { jeton: admin, json: {} });
 verifier(r.s === 400, 'rejet sans motif refusé', r);
 r = await appel('POST', `/api/admin/habilitations/${habPharma}/rejeter`, { jeton: admin, json: { motif: 'Numéro introuvable à l\'Ordre' } });
