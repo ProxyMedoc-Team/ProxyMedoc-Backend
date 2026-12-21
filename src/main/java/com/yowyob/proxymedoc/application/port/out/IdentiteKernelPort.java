@@ -14,6 +14,30 @@ public interface IdentiteKernelPort {
     record NouveauCompte(String prenom, String nom, String email, String telephone, String motDePasse) {
     }
 
+    /** IDN-01 : canal de vérification du contact. */
+    enum Canal { EMAIL, TELEPHONE }
+
+    /**
+     * IDN-01 : vérification envoyée. Par téléphone, {@code defi} est à renvoyer avec le code reçu ;
+     * par email, le lien reçu suffit ({@code defi} vide). {@code codeDev} n'est rempli qu'en mode
+     * développement (pas de SMS ni d'email réels), jamais avec le Kernel.
+     */
+    record Verification(Canal canal, String defi, Integer expireDansSecondes, String codeDev) {
+    }
+
+    /**
+     * IDN-01 : (re)envoie la vérification du contact : lien par email, code OTP par SMS. Le jeton
+     * d'accès est relayé s'il est fourni (facultatif : un email non vérifié empêche de se connecter).
+     */
+    Mono<Verification> envoyerVerification(Canal canal, String destinataire, String accessToken);
+
+    /**
+     * IDN-01 : confirme le contact. Email : {@code preuve} = jeton du lien reçu. Téléphone :
+     * {@code preuve} = défi renvoyé par {@link #envoyerVerification} et {@code code} = code reçu.
+     * Preuve invalide ou expirée : {@code IllegalArgumentException} (400).
+     */
+    Mono<Void> confirmerVerification(Canal canal, String preuve, String code, String accessToken);
+
     /** Vrai si la clé d'application Kernel est configurée. */
     boolean disponible();
 

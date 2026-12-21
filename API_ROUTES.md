@@ -184,6 +184,36 @@ serveur (`ADMIN_EMAILS`).
 Erreurs : 400 (`Email déjà utilisé`, `Rôle invalide`, `La pharmacie doit être située au Cameroun`,
 mot de passe trop court...).
 
+### Vérification du contact (IDN-01)
+
+Avec le Kernel, l'inscription envoie un **lien de vérification par email** ; tant que l'email n'est
+pas vérifié, `POST /api/auth/login` répond **403 `EMAIL_NON_VERIFIE`**. Le téléphone se vérifie par
+un **code OTP reçu par SMS**. Les deux routes sont publiques (le jeton d'accès, s'il existe, est
+relayé au Kernel).
+
+`POST /api/auth/verify/renvoyer` — (re)envoyer la vérification :
+
+```json
+{ "canal": "email", "email": "patient@test.cm" }
+{ "canal": "telephone", "telephone": "+237690000001" }
+```
+
+Réponse 200 : `{ "success": true, "canal": "telephone", "message": "...", "defi": "…", "expireDansSecondes": 300 }`.
+`defi` n'existe que pour le téléphone : le garder pour la confirmation. En mode développement
+seulement (sans Kernel), la réponse contient aussi `codeDev` (le code ou le jeton du lien), puisqu'aucun
+SMS ni email n'est envoyé.
+
+`POST /api/auth/verify` — confirmer :
+
+```json
+{ "canal": "email", "token": "<jeton du lien reçu par email>" }
+{ "canal": "telephone", "defi": "…", "code": "123456" }
+```
+
+Réponse 200 : `{ "success": true, "canal": "...", "message": "Email vérifié" }`. 400 si le canal est
+inconnu, si un champ manque, ou si le code ou le lien est faux, expiré ou déjà utilisé (message du
+Kernel). Relayé vers `/api/auth/email-verification/*` et `/api/auth/phone-verification/*` du Kernel.
+
 ### GET `/api/auth/me`
 
 ```json
@@ -769,9 +799,9 @@ Autres changements :
 
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| POST | `/api/auth/register` | Public | envoie le code OTP | IDN-01 | **à modifier** |
-| POST | `/api/auth/verify` | Public | { contact, code } | IDN-01 | nouvelle |
-| POST | `/api/auth/verify/renvoyer` | Public |  | IDN-01 | nouvelle |
+| POST | `/api/auth/register` | Public | le Kernel envoie le lien de vérification de l'email ; connexion refusée (403 `EMAIL_NON_VERIFIE`) tant qu'il n'est pas vérifié | IDN-01 | **fait** |
+| POST | `/api/auth/verify` | Public | { canal: email, token } ou { canal: telephone, defi, code } ; relais Kernel | IDN-01 | **fait** |
+| POST | `/api/auth/verify/renvoyer` | Public | { canal: email, email } ou { canal: telephone, telephone } → { defi } ; relais Kernel | IDN-01 | **fait** |
 | POST | `/api/auth/login` | Public |  | IDN-02 | existe |
 | POST | `/api/auth/refresh` | Public | { refreshToken } | IDN-02 | nouvelle |
 | POST | `/api/auth/logout` | Connecté |  | IDN-02 | nouvelle |

@@ -15,6 +15,16 @@ public class IdentiteIndisponibleAdapter implements IdentiteKernelPort {
     }
 
     @Override
+    public Mono<Verification> envoyerVerification(Canal canal, String destinataire, String accessToken) {
+        return Mono.error(new ServiceIndisponibleException(MESSAGE));
+    }
+
+    @Override
+    public Mono<Void> confirmerVerification(Canal canal, String preuve, String code, String accessToken) {
+        return Mono.error(new ServiceIndisponibleException(MESSAGE));
+    }
+
+    @Override
     public Mono<Jetons> connexion(String email, String motDePasse) {
         return Mono.error(new ServiceIndisponibleException(MESSAGE));
     }

@@ -104,6 +104,59 @@ public class KernelIdentiteAdapter implements IdentiteKernelPort {
     }
 
     /**
+     * IDN-01. Email : POST /api/auth/email-verification/resend { email } (le Kernel renvoie le lien
+     * de vérification). Téléphone : POST /api/auth/phone-verification/request { channel: SMS,
+     * recipient, purpose } → { data: { challengeToken, expiresInSeconds } }. L'aperçu du code que
+     * le Kernel peut renvoyer en test (« codePreview ») n'est jamais transmis.
+     */
+    @Override
+    public Mono<Verification> envoyerVerification(Canal canal, String destinataire, String accessToken) {
+        if (destinataire == null || destinataire.isBlank()) {
+            return Mono.error(new IllegalArgumentException(canal == Canal.EMAIL ? "L'email est requis" : "Le téléphone est requis"));
+        }
+        if (canal == Canal.EMAIL) {
+            return post("/api/auth/email-verification/resend", Map.of("email", destinataire.trim()), accessToken)
+                    .onErrorMap(WebClientResponseException.class, KernelIdentiteAdapter::erreurVerification)
+                    .map(r -> new Verification(Canal.EMAIL, null, entier(r, "expiresInSeconds"), null));
+        }
+        return post("/api/auth/phone-verification/request",
+                Map.of("channel", "SMS", "recipient", destinataire.trim(), "purpose", "PHONE_VERIFICATION"), accessToken)
+                .onErrorMap(WebClientResponseException.class, KernelIdentiteAdapter::erreurVerification)
+                .flatMap(r -> chercher(r, "challengeToken")
+                        .map(d -> Mono.just(new Verification(Canal.TELEPHONE, d, entier(r, "expiresInSeconds"), null)))
+                        .orElseGet(() -> Mono.error(new ServiceIndisponibleException("Réponse de vérification inattendue"))));
+    }
+
+    /**
+     * IDN-01. Email : POST /api/auth/email-verification/confirm { verificationToken }. Téléphone :
+     * POST /api/auth/phone-verification/confirm { challengeToken, code }.
+     */
+    @Override
+    public Mono<Void> confirmerVerification(Canal canal, String preuve, String code, String accessToken) {
+        if (preuve == null || preuve.isBlank() || (canal == Canal.TELEPHONE && (code == null || code.isBlank()))) {
+            return Mono.error(new IllegalArgumentException(canal == Canal.EMAIL
+                    ? "Le jeton du lien de vérification est requis" : "Le défi et le code reçu par SMS sont requis"));
+        }
+        Mono<Map<String, Object>> appel = canal == Canal.EMAIL
+                ? post("/api/auth/email-verification/confirm", Map.of("verificationToken", preuve.trim()), accessToken)
+                : post("/api/auth/phone-verification/confirm", Map.of("challengeToken", preuve.trim(), "code", code.trim()), accessToken);
+        return appel.onErrorMap(WebClientResponseException.class, KernelIdentiteAdapter::erreurVerification).then();
+    }
+
+    /** 4xx : preuve invalide, expirée, trop de tentatives… (400, message du Kernel) ; sinon 503. */
+    static RuntimeException erreurVerification(WebClientResponseException e) {
+        return e.getStatusCode().is4xxClientError()
+                ? new IllegalArgumentException(messageKernel(e, "Vérification refusée : code ou lien invalide ou expiré"))
+                : new ServiceIndisponibleException("Le service de vérification ne répond pas");
+    }
+
+    private static Integer entier(Map<String, Object> reponse, String cle) {
+        Object data = reponse.get("data");
+        Object v = data instanceof Map<?, ?> d ? d.get(cle) : reponse.get(cle);
+        return v instanceof Number n ? n.intValue() : null;
+    }
+
+    /**
      * Le Kernel refuse un email comme username : 3 à 32 caractères, lettres, chiffres, « . », « _ »
      * ou « - », commençant et finissant par une lettre ou un chiffre. On part de la partie locale de
      * l'email, nettoyée, suivie d'un suffixe tiré de l'email complet (deux emails de même partie
@@ -128,7 +181,17 @@ public class KernelIdentiteAdapter implements IdentiteKernelPort {
     }
 
     private Mono<Map<String, Object>> post(String chemin, Map<String, Object> corps) {
-        return kernel.post().uri(chemin).bodyValue(corps).retrieve().bodyToMono(JSON).timeout(DELAI);
+        return post(chemin, corps, null);
+    }
+
+    /** POST avec le jeton de l'utilisateur s'il est fourni ; une réponse vide donne une map vide. */
+    private Mono<Map<String, Object>> post(String chemin, Map<String, Object> corps, String accessToken) {
+        WebClient.RequestBodySpec requete = kernel.post().uri(chemin);
+        if (accessToken != null && !accessToken.isBlank()) {
+            requete = requete.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
+        }
+        return requete.bodyValue(corps).retrieve().bodyToMono(JSON).timeout(DELAI)
+                .defaultIfEmpty(Map.of());
     }
 
     /** Extrait les jetons ; sélectionne le premier contexte si le Kernel le demande. */

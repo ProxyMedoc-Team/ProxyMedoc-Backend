@@ -1,10 +1,15 @@
 package com.yowyob.proxymedoc.adapter.out.dev;
 
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Base64;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.SecretKey;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -91,5 +96,71 @@ public class DevIdentiteAdapter implements IdentiteKernelPort {
 
     private static String normaliser(String email) {
         return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    // ------------------------------------------------------------------ IDN-01 : vérification
+
+    private final Verifications verifications = new Verifications();
+
+    /** Ni email ni SMS en développement : le jeton ou le code est renvoyé dans {@code codeDev}. */
+    @Override
+    public Mono<Verification> envoyerVerification(Canal canal, String destinataire, String accessToken) {
+        if (destinataire == null || destinataire.isBlank()) {
+            return Mono.error(new IllegalArgumentException(canal == Canal.EMAIL ? "L'email est requis" : "Le téléphone est requis"));
+        }
+        return Mono.just(verifications.ouvrir(canal));
+    }
+
+    @Override
+    public Mono<Void> confirmerVerification(Canal canal, String preuve, String code, String accessToken) {
+        return verifications.confirmer(canal, preuve, code)
+                ? Mono.empty()
+                : Mono.error(new IllegalArgumentException("Vérification refusée : code ou lien invalide ou expiré"));
+    }
+
+    /** Défis en mémoire : 10 minutes, 5 essais par code, usage unique. */
+    static final class Verifications {
+
+        private static final Duration DUREE = Duration.ofMinutes(10);
+        private static final int ESSAIS_MAX = 5;
+
+        private record Defi(Canal canal, String code, Instant expiration, int essais) {
+        }
+
+        private final Map<String, Defi> defis = new ConcurrentHashMap<>();
+        private final SecureRandom aleatoire = new SecureRandom();
+
+        Verification ouvrir(Canal canal) {
+            defis.values().removeIf(d -> d.expiration().isBefore(Instant.now()));
+            byte[] octets = new byte[24];
+            aleatoire.nextBytes(octets);
+            String jeton = Base64.getUrlEncoder().withoutPadding().encodeToString(octets);
+            String code = canal == Canal.EMAIL ? jeton : String.format("%06d", aleatoire.nextInt(1_000_000));
+            defis.put(jeton, new Defi(canal, code, Instant.now().plus(DUREE), 0));
+            return canal == Canal.EMAIL
+                    ? new Verification(canal, null, (int) DUREE.toSeconds(), jeton)
+                    : new Verification(canal, jeton, (int) DUREE.toSeconds(), code);
+        }
+
+        boolean confirmer(Canal canal, String preuve, String code) {
+            if (preuve == null) {
+                return false;
+            }
+            Defi d = defis.get(preuve);
+            if (d == null || d.canal() != canal || d.expiration().isBefore(Instant.now())) {
+                return false;
+            }
+            String attendu = canal == Canal.EMAIL ? preuve : code;
+            if (d.code().equals(attendu)) {
+                defis.remove(preuve);
+                return true;
+            }
+            if (d.essais() + 1 >= ESSAIS_MAX) {
+                defis.remove(preuve);
+            } else {
+                defis.put(preuve, new Defi(d.canal(), d.code(), d.expiration(), d.essais() + 1));
+            }
+            return false;
+        }
     }
 }
