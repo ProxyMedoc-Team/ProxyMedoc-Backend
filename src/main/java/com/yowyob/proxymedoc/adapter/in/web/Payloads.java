@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import com.yowyob.proxymedoc.application.port.in.CorrespondancesUseCase;
+import com.yowyob.proxymedoc.application.port.in.CouvertureOrdonnanceUseCase;
 import com.yowyob.proxymedoc.domain.model.Habilitation;
 import com.yowyob.proxymedoc.application.port.in.HabilitationsUseCase.HabilitationDetaillee;
 import java.util.HashMap;
@@ -92,9 +94,10 @@ final class Payloads {
     }
 
     /**
-     * Un médicament tel que vendu par une pharmacie (format historique du frontend). « stock » vaut
-     * le physique pour l'officine elle-même (complet) et le disponible (physique − réservé) pour le
-     * public, qui reçoit aussi l'indicateur STK-04.
+     * Un médicament tel que vendu par une pharmacie (format historique du frontend). STK-04 : le
+     * public ne reçoit jamais de quantité, seulement « indicateur », « prix » et « dateMaj ». Les
+     * quantités (« stock » = physique, « disponible », « bloque ») ne sont données qu'à l'officine
+     * elle-même (complet, GET /api/pharmacies/me).
      */
     static Map<String, Object> medicament(LigneCatalogue l, boolean complet) {
         Medicament med = l.medicament();
@@ -104,10 +107,10 @@ final class Payloads {
         m.put("nom", med.getDenomination());
         m.put("denomination", med.getDenomination());
         m.put("prix", prix(s));
-        m.put("stock", complet ? s.physique() : s.disponible());
         m.put("indicateur", s.indicateur().name());
         m.put("dateMaj", s.getMajLe());
         if (complet) {
+            m.put("stock", s.physique());
             m.put("disponible", s.disponible());
             m.put("bloque", s.bloque());
             m.put("seuilAlerte", s.seuil());
@@ -420,6 +423,20 @@ final class Payloads {
         return m;
     }
 
+    /** Une ligne d'ordonnance et l'offre correspondante du catalogue de l'officine (null si aucune). */
+    static Map<String, Object> correspondance(CorrespondancesUseCase.Correspondance c) {
+        LignePrescription l = c.ligne();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ligneId", l.getId());
+        m.put("ordre", l.getOrdre());
+        m.put("denomination", l.getDenomination());
+        m.put("dosage", l.getDosage());
+        m.put("forme", l.getForme());
+        m.put("reliquat", l.reliquat());
+        m.put("offre", c.offre() == null ? null : offreOfficine(c.offre()));
+        return m;
+    }
+
     /** STK-04 : une offre vue du public — jamais la quantité exacte. */
     static Map<String, Object> offrePublique(OffreDetaillee o) {
         Medicament med = o.medicament();
@@ -510,6 +527,41 @@ final class Payloads {
         m.put("distanceType", "ors".equals(source) ? "route" : "haversine".equals(source) ? "vol_oiseau" : null);
         m.put("score", e.score());
         m.put("etat", (etat == null ? EtatOuverture.INCONNU : etat).name());
+        return m;
+    }
+
+    /** REC-03 : une officine et les lignes qu'elle couvre — indicateur et prix, jamais de quantité (STK-04). */
+    static Map<String, Object> couverture(CouvertureOrdonnanceUseCase.Couverture c, EtatOuverture etat) {
+        Pharmacie p = c.pharmacie();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("pharmacieId", p.getId());
+        m.put("pharmacieNom", p.getNom());
+        m.put("quartier", p.getQuartier());
+        m.put("adresseComplete", p.adresseComplete(true));
+        m.put("telephone", p.getTelephone());
+        m.put("latitude", p.getLatitude());
+        m.put("longitude", p.getLongitude());
+        m.put("distanceKm", c.distanceKm() == null ? null : Math.round(c.distanceKm() * 100) / 100.0);
+        m.put("distanceType", c.distanceKm() == null ? null : "vol_oiseau");
+        m.put("etat", (etat == null ? EtatOuverture.INCONNU : etat).name());
+        m.put("complete", c.complete());
+        m.put("lignesCouvertes", c.couvertes());
+        m.put("lignesTotal", c.lignes().size());
+        m.put("prixTotal", c.prixTotal());
+        m.put("lignes", c.lignes().stream().map(lc -> {
+            Map<String, Object> l = new LinkedHashMap<>();
+            l.put("ligneId", lc.ligne().getId());
+            l.put("denomination", lc.ligne().getDenomination());
+            l.put("dosage", lc.ligne().getDosage());
+            l.put("forme", lc.ligne().getForme());
+            l.put("quantite", lc.ligne().reliquat());
+            l.put("unite", lc.ligne().getUnite());
+            l.put("couverte", lc.couverte());
+            l.put("medicamentId", lc.couverte() ? lc.offre().medicament().getId() : null);
+            l.put("prix", lc.couverte() ? prix(lc.offre().stock()) : null);
+            l.put("indicateur", lc.couverte() ? lc.offre().stock().indicateur().name() : null);
+            return l;
+        }).toList());
         return m;
     }
 

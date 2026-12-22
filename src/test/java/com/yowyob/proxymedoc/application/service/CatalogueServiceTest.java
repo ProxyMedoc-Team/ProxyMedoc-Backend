@@ -57,6 +57,23 @@ class CatalogueServiceTest {
         });
         when(stocks.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
         when(medicaments.findById(5L)).thenReturn(Mono.just(medicament(5, 10L, "Amoxicilline", "500 mg")));
+        when(medicaments.findByPharmacieId(10L)).thenReturn(Flux.just(medicament(5, 10L, "Amoxicilline", "500 mg")));
+    }
+
+    @Test
+    void anciennesRoutes_memeRegleDeDoublonQueLesOffres() {
+        Medicament doublon = new Medicament();
+        doublon.setDenomination("AMOXICILLINE");
+        doublon.setDosage("500mg");
+        StepVerifier.create(service.creer(pharmacien(2, 10L), doublon, 0, 800, null, null))
+                .expectErrorMatches(e -> e instanceof IllegalArgumentException && e.getMessage().contains("existe déjà"))
+                .verify();
+        verify(medicaments, never()).save(any());
+
+        // Une fiche modifiée ne se prend pas pour son propre doublon.
+        Medicament memeFiche = medicament(5, 10L, "Amoxicilline", "500 mg");
+        memeFiche.setDescription("Antibiotique");
+        StepVerifier.create(service.modifier(pharmacien(2, 10L), 5L, memeFiche)).expectNextCount(1).verifyComplete();
     }
 
     @Test

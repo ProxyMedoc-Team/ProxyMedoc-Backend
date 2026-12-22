@@ -139,6 +139,13 @@ async function brouillon() {
 }
 let [p1, v1, s1] = await brouillon();
 verifier(s1 === 200, 'brouillon d\'ordonnance', s1);
+await appel('POST', `/api/officine/offres/${medId}/desactiver`, { jeton: t1 });
+r = await appel('POST', '/api/prescriptions', { jeton: medecin, json: { patientId } });
+r = await appel('PUT', `/api/prescriptions/${r.d.id}/lignes`, { jeton: medecin, json: { version: r.d.version,
+  lignes: [{ referentielId: medId, posologie: '1 gélule', quantite: 1, unite: 'boîte' }] } });
+verifier(r.s === 400, 'offre désactivée : plus prescriptible', r);
+r = await appel('POST', `/api/officine/offres/${medId}/reactiver`, { jeton: t1 });
+verifier(r.s === 200, 'offre réactivée', r);
 r = await appel('POST', `/api/prescriptions/${p1}/emettre`, { jeton: medecin, json: { version: v1 } });
 verifier(r.s === 403, 'médecin non habilité : émission refusée', r);
 
@@ -176,6 +183,48 @@ r = await appel('POST', `/api/admin/habilitations/${habMedecin}/reactiver`, { je
 verifier(r.s === 200 && r.d.statut === 'VALIDEE', 'habilitation réactivée', r);
 r = await appel('POST', `/api/prescriptions/${p1}/emettre`, { jeton: medecin, json: { version: v1 } });
 verifier(r.s === 200, 'réactivé : émission de nouveau possible', r);
+
+// ---------- Correspondance des médicaments entre catalogues (ordonnance transmise à une autre officine) ----------
+const [t3, ph3] = await officine(3);
+r = await appel('POST', `/api/admin/pharmacies/${ph3}/valider`, { jeton: admin });
+verifier(r.s === 200, 'officine 3 validée', r);
+r = await appel('POST', '/api/officine/offres', { jeton: t3, json: { denomination: 'AMOXICILLINE  ' + run.toUpperCase(), dosage: '500MG', formeGalenique: 'Gelule', prix: 1400, quantiteInitiale: 6 } });
+verifier(r.s === 201, 'officine 3 : le même produit, saisi autrement', r);
+const medId3 = r.d.id;
+r = await appel('POST', '/api/officine/offres', { jeton: t3, json: { denomination: 'Amoxicilline ' + run, dosage: '1 g', formeGalenique: 'gélule', prix: 2000, quantiteInitiale: 3 } });
+verifier(r.s === 201, 'officine 3 : autre dosage, autre produit', r);
+r = await appel('POST', '/api/officine/offres', { jeton: t3, json: { denomination: 'amoxicilline ' + run, dosage: '500 mg', formeGalenique: 'gélule', prix: 1, quantiteInitiale: 1 } });
+verifier(r.s === 400, 'même clé (casse, accents, espaces) : doublon refusé dans le catalogue', r);
+r = await appel('GET', `/api/prescriptions/${p1}/correspondances`, { jeton: t3 });
+verifier(r.s === 404, 'ordonnance pas encore transmise : 404', r);
+r = await appel('POST', `/api/prescriptions/${p1}/partages`, { jeton: patient, json: { pharmacieId: ph3 } });
+verifier(r.s === 200, 'ordonnance transmise à l\'officine 3', r);
+r = await appel('GET', `/api/prescriptions/${p1}/correspondances`, { jeton: t3 });
+verifier(r.s === 200 && r.d.length === 1 && r.d[0].offre?.medicamentId === medId3 && r.d[0].offre.prix === 1400 && r.d[0].reliquat === 2,
+  'la ligne retrouve le même produit dans le catalogue de l\'officine 3', r.d);
+r = await appel('GET', `/api/prescriptions/${p1}/correspondances`, { jeton: patient });
+verifier(r.s === 403, 'correspondances réservées à l\'officine', r);
+r = await appel('GET', `/api/prescriptions/${p1}/correspondances`, { jeton: t1 });
+verifier(r.s === 404, 'une officine à qui l\'ordonnance n\'est pas transmise : 404', r);
+await appel('POST', `/api/officine/offres/${medId3}/desactiver`, { jeton: t3 });
+r = await appel('GET', `/api/prescriptions/${p1}/correspondances`, { jeton: t3 });
+verifier(r.s === 200 && r.d[0].offre === null, 'offre désactivée : plus de correspondance', r.d);
+
+// ---------- REC-03 : officines qui couvrent l'ordonnance du patient ----------
+r = await appel('GET', `/api/recherche/ordonnance/${p1}?lat=3.8930&lon=11.5130`, { jeton: patient });
+verifier(r.s === 200 && r.d.some(c => c.pharmacieId === ph1 && c.complete && c.prixTotal === 3000) && !r.d.some(c => c.pharmacieId === ph3),
+  'REC-03 : l\'officine 1 couvre l\'ordonnance (2 × 1500 F) ; l\'offre désactivée de l\'officine 3 ne compte pas', r.d);
+verifier(r.d.every(c => c.lignes.every(l => !('disponible' in l) && !('stock' in l))), 'REC-03 : aucune quantité en stock dans la réponse (STK-04)', r.d);
+await appel('POST', `/api/officine/offres/${medId3}/reactiver`, { jeton: t3 });
+r = await appel('GET', `/api/recherche/ordonnance/${p1}`, { jeton: patient });
+const c3 = r.d.find(c => c.pharmacieId === ph3);
+verifier(r.s === 200 && c3?.complete && c3.lignes[0].medicamentId === medId3 && c3.lignes[0].indicateur && c3.prixTotal === 2800,
+  'REC-03 : l\'officine 3, qui a saisi le produit autrement, couvre aussi (2 × 1400 F)', r.d);
+verifier(r.d.findIndex(c => c.pharmacieId === ph3) < r.d.findIndex(c => c.pharmacieId === ph1), 'REC-03 : sans position, la moins chère d\'abord', r.d.map(c => c.pharmacieId));
+r = await appel('GET', `/api/recherche/ordonnance/${p1}`, { jeton: medecin });
+verifier(r.s === 403, 'REC-03 : réservé au patient', r);
+r = await appel('GET', `/api/recherche/ordonnance/${p1}`);
+verifier(r.s === 401, 'REC-03 : connexion requise', r);
 r = await appel('POST', `/api/admin/habilitations/${habPharma}/rejeter`, { jeton: admin, json: {} });
 verifier(r.s === 400, 'rejet sans motif refusé', r);
 r = await appel('POST', `/api/admin/habilitations/${habPharma}/rejeter`, { jeton: admin, json: { motif: 'Numéro introuvable à l\'Ordre' } });
