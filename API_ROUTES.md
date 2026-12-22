@@ -953,6 +953,15 @@ Chaque action reste attribuée au compte personnel qui l'a faite (pas de code de
 > Rôle « Officine » : un membre actif de l'officine (titulaire ou préparateur, bloc 1 : IDN-06),
 > dans le contexte de cette officine (IDN-08). Répartition des droits : voir la section 10.
 
+**Même produit d'un catalogue à l'autre.** Deux fiches désignent le même médicament quand leurs
+**dénomination, dosage et forme galénique normalisés** sont égaux : sans accents ni majuscules,
+espaces multiples réduits ; pour le dosage, virgule décimale = point et espaces ignorés
+(« Amoxicilline 500 mg, gélule » = « AMOXICILLINE 500MG, Gelule » ; « 0,5 g » = « 0.5g »). La même
+règle interdit les doublons dans un catalogue (400, y compris par les anciennes routes
+`POST`/`PUT /api/medicaments`) et retrouve, dans le catalogue de l'officine à qui une ordonnance est
+transmise, le médicament de chaque ligne (seules les offres actives comptent) :
+`GET /api/prescriptions/{id}/correspondances`.
+
 **Stock.** Trois quantités : **physique** (en rayon), **bloqué** (réservé, géré par le bloc 4) et
 **disponible** = physique − bloqué. Le physique ne change **que par un mouvement** daté, signé et
 motivé : `ENTREE` (quantité > 0), `SORTIE` (quantité > 0, retirée), `AJUSTEMENT` (signé, ≠ 0),
@@ -1046,6 +1055,7 @@ Sans route :
 | GET | `/api/prescriptions/{id}` | Patient, Médecin, Officine | avec reliquat par ligne | ORD-03 | **disponible** |
 | POST | `/api/prescriptions/{id}/annuler` | Médecin | { version, motif } | ORD-04 | **disponible** |
 | POST | `/api/prescriptions/{id}/remplacer` | Médecin | { version } ; renvoie le nouveau brouillon (201) | ORD-05 | **disponible** |
+| GET | `/api/prescriptions/{id}/correspondances` | Officine destinataire | pour chaque ligne : `ligneId`, `ordre`, `denomination`, `dosage`, `forme`, `reliquat` et `offre` (l'offre correspondante de son catalogue, quantités comprises, ou `null`) ; 403 hors contexte officine, 404 si l'ordonnance ne lui est pas transmise | ORD-07 | **disponible** |
 | POST | `/api/prescriptions/{id}/partages` | Patient | { pharmacieId } | PAR-01 | **disponible** |
 | DELETE | `/api/prescriptions/{id}/partages/actif` | Patient | révoquer | PAR-02 | **disponible** |
 | POST | `/api/prescriptions/{id}/partages/transferer` | Patient | { pharmacieId } | PAR-02 | **disponible** |
@@ -1061,6 +1071,8 @@ Sans route :
 - ORD-07 : prescrit, engagé, délivré et reliquat sont renvoyés par `GET /api/prescriptions/{id}`. Le
   bloc 4 les met à jour par l'interface interne `PrescriptionsEngagementUseCase`
   (`engager`, `desengager`, `delivrer`), dans sa propre transaction.
+  Pour trouver l'offre d'une officine qui correspond à une ligne, il utilise
+  `CorrespondancesUseCase.offreCorrespondante(pharmacieId, ligne)`.
 - PAR-03 : automatique (expiration, annulation, correction, délivrance totale) : le partage passe à `TERMINE`.
 
 **Règles du bloc 3 (déjà en place)**

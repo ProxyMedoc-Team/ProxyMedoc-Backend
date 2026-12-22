@@ -22,6 +22,7 @@ import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import com.yowyob.proxymedoc.adapter.in.web.security.UtilisateurCourant;
+import com.yowyob.proxymedoc.application.port.in.CorrespondancesUseCase;
 import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase;
 import com.yowyob.proxymedoc.application.port.in.PrescriptionsUseCase.LigneDemandee;
 import com.yowyob.proxymedoc.domain.model.EtatPrescription;
@@ -38,10 +39,13 @@ import reactor.core.publisher.Mono;
 public class PrescriptionController {
 
     private final PrescriptionsUseCase prescriptions;
+    private final CorrespondancesUseCase correspondances;
     private final UtilisateurCourant courant;
 
-    public PrescriptionController(PrescriptionsUseCase prescriptions, UtilisateurCourant courant) {
+    public PrescriptionController(PrescriptionsUseCase prescriptions, CorrespondancesUseCase correspondances,
+                                  UtilisateurCourant courant) {
         this.prescriptions = prescriptions;
+        this.correspondances = correspondances;
         this.courant = courant;
     }
 
@@ -134,6 +138,17 @@ public class PrescriptionController {
     @GetMapping("/{id}")
     public Mono<Map<String, Object>> une(@PathVariable UUID id) {
         return courant.requis().flatMap(u -> prescriptions.obtenir(id, u)).map(Payloads::prescription);
+    }
+
+    /**
+     * Pour l'officine à qui l'ordonnance est transmise : l'offre de son catalogue qui correspond à
+     * chaque ligne (même dénomination, dosage et forme normalisés), ou {@code offre: null}.
+     */
+    @GetMapping("/{id}/correspondances")
+    public Mono<List<Map<String, Object>>> correspondances(@PathVariable UUID id) {
+        return courant.requis()
+                .flatMap(u -> correspondances.correspondances(id, u))
+                .map(liste -> liste.stream().map(Payloads::correspondance).toList());
     }
 
     /** ORD-04 : annule le reliquat (médecin auteur). */

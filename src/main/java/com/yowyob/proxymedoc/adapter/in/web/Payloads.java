@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import com.yowyob.proxymedoc.application.port.in.CorrespondancesUseCase;
 import com.yowyob.proxymedoc.domain.model.Habilitation;
 import com.yowyob.proxymedoc.application.port.in.HabilitationsUseCase.HabilitationDetaillee;
 import java.util.HashMap;
@@ -418,6 +419,20 @@ final class Payloads {
         m.put("delivrable", s.estDelivrable());
         m.put("active", s.estActive());
         m.put("dateMaj", s.getMajLe());
+        return m;
+    }
+
+    /** Une ligne d'ordonnance et l'offre correspondante du catalogue de l'officine (null si aucune). */
+    static Map<String, Object> correspondance(CorrespondancesUseCase.Correspondance c) {
+        LignePrescription l = c.ligne();
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("ligneId", l.getId());
+        m.put("ordre", l.getOrdre());
+        m.put("denomination", l.getDenomination());
+        m.put("dosage", l.getDosage());
+        m.put("forme", l.getForme());
+        m.put("reliquat", l.reliquat());
+        m.put("offre", c.offre() == null ? null : offreOfficine(c.offre()));
         return m;
     }
 
