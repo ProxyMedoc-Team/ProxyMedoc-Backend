@@ -101,6 +101,8 @@ au programme (ne pas tester le texte de `message`) :
 |---|---|---|---|
 | POST | `/api/auth/login` | Public | Connexion |
 | POST | `/api/auth/register` | Public | Inscription patient ou pharmacien |
+| POST | `/api/auth/refresh` | Public | Nouveaux jetons à partir du `refreshToken` |
+| POST | `/api/auth/logout` | Public | Déconnexion (révoque le `refreshToken`) |
 | GET | `/api/auth/me` | Connecté | Profil de l'utilisateur connecté |
 
 ### POST `/api/auth/login`
@@ -116,7 +118,7 @@ Réponse 200 :
   "success": true,
   "message": "Connexion réussie",
   "token": "eyJhbGciOi...",
-  "refreshToken": null,
+  "refreshToken": "dGhpcy1pcy1vcGFxdWU...",
   "type": "Bearer",
   "user": { "id": 1, "role": "patient", "name": "E2E Patient", "email": "patient@test.cm" },
   "profilRequis": false
@@ -129,6 +131,29 @@ Réponse 200 :
 > jeton** reçu (le compte n'est pas recréé, seul le profil l'est).
 
 Erreurs : 400 si un champ manque, 401 si les identifiants sont faux.
+
+### POST `/api/auth/refresh` (IDN-02)
+
+```json
+{ "refreshToken": "dGhpcy1pcy1vcGFxdWU..." }
+```
+
+Réponse 200 : même format que la connexion (`token`, `refreshToken`, `user`, `profilRequis`). Le
+`refreshToken` **peut changer** : toujours garder celui de la dernière réponse (en mode
+développement, chaque jeton ne sert qu'une fois). 401 si le jeton est inconnu, expiré ou révoqué :
+renvoyer vers la page de connexion. Relayé vers `POST /api/auth/refresh` du Kernel.
+
+### POST `/api/auth/logout` (IDN-02)
+
+```json
+{ "refreshToken": "dGhpcy1pcy1vcGFxdWU..." }
+```
+
+En-tête `Authorization: Bearer <token>` facultatif (relayé au Kernel). Réponse 200
+`{ "success": true, "message": "Déconnexion réussie" }`, **même si les jetons sont déjà
+invalides** : le frontend efface ses jetons dans tous les cas. Le `refreshToken` est révoqué ; le
+jeton d'accès, de courte durée, expire de lui-même. Un jeton d'accès expiré dans l'en-tête ne
+bloque ni `/login`, ni `/refresh`, ni `/logout`.
 
 ### POST `/api/auth/register`
 
@@ -322,7 +347,7 @@ Ici `statut` vaut `active`, `attente`, `suspendue` ou `rejetee`.
 **Stock indicatif (STK-04)** : le public ne voit jamais la quantité exacte, seulement `indicateur`
 (`DISPONIBLE`, `STOCK_FAIBLE` quand le disponible est au plus égal au seuil d'alerte, `RUPTURE`) et
 `dateMaj`. Seule l'officine elle-même (`/api/pharmacies/me`) reçoit en plus `stock` (physique),
-`quantiteBloquee`, `disponible` et `seuilAlerte`. ⚠️ Le champ `stock` a disparu des réponses publiques
+`bloque`, `disponible` et `seuilAlerte`. ⚠️ Le champ `stock` a disparu des réponses publiques
 (`/with-stocks`, `/{id}/details`, recherche) : le frontend doit utiliser `indicateur`.
 
 ### GET `/api/pharmacies/search?q=paracetamol 500&lat=3.87&lon=11.52`
@@ -803,8 +828,8 @@ Autres changements :
 | POST | `/api/auth/verify` | Public | { canal: email, token } ou { canal: telephone, defi, code } ; relais Kernel | IDN-01 | **fait** |
 | POST | `/api/auth/verify/renvoyer` | Public | { canal: email, email } ou { canal: telephone, telephone } → { defi } ; relais Kernel | IDN-01 | **fait** |
 | POST | `/api/auth/login` | Public |  | IDN-02 | existe |
-| POST | `/api/auth/refresh` | Public | { refreshToken } | IDN-02 | nouvelle |
-| POST | `/api/auth/logout` | Connecté |  | IDN-02 | nouvelle |
+| POST | `/api/auth/refresh` | Public | { refreshToken } → nouveaux jetons ; 401 si invalide ; relais Kernel | IDN-02 | **fait** |
+| POST | `/api/auth/logout` | Public | { refreshToken } (+ jeton d'accès facultatif) ; toujours 200 ; relais Kernel | IDN-02 | **fait** |
 | GET | `/api/auth/me` | Connecté |  | IDN-02 | existe |
 | GET | `/api/patients/me` | Patient |  | IDN-03 | **fait** |
 | PUT | `/api/patients/me` | Patient | { nom, prenom, telephone, dateNaissance } | IDN-03 | **fait** |
@@ -979,8 +1004,18 @@ Chaque action reste attribuée au compte personnel qui l'a faite (pas de code de
 > **Décision (décembre 2026) : catalogue propre à chaque officine.** Il n'y a pas de référentiel
 > commun : REF-01 à REF-03 sont abandonnés. Une **offre** est un médicament du catalogue d'une
 > officine, avec son prix et son stock ; **son identifiant est celui du médicament**.
-> Les routes marquées *faite (Bloc 2)* sont disponibles sur la branche `feature/bloc2-catalogue`.
-> Rôle « Officine » : pour l'instant le rôle `PHARMACIE` (titulaire et préparateur arriveront avec le bloc 1).
+> Les routes marquées *faite (Bloc 2)* sont disponibles sur `main` (fusionnées avec la PR #6).
+> Rôle « Officine » : un membre actif de l'officine (titulaire ou préparateur, bloc 1 : IDN-06),
+> dans le contexte de cette officine (IDN-08). Répartition des droits : voir la section 10.
+
+**Même produit d'un catalogue à l'autre.** Deux fiches désignent le même médicament quand leurs
+**dénomination, dosage et forme galénique normalisés** sont égaux : sans accents ni majuscules,
+espaces multiples réduits ; pour le dosage, virgule décimale = point et espaces ignorés
+(« Amoxicilline 500 mg, gélule » = « AMOXICILLINE 500MG, Gelule » ; « 0,5 g » = « 0.5g »). La même
+règle interdit les doublons dans un catalogue (400, y compris par les anciennes routes
+`POST`/`PUT /api/medicaments`) et retrouve, dans le catalogue de l'officine à qui une ordonnance est
+transmise, le médicament de chaque ligne (seules les offres actives comptent) :
+`GET /api/prescriptions/{id}/correspondances`.
 
 **Stock.** Trois quantités : **physique** (en rayon), **bloqué** (réservé, géré par le bloc 4) et
 **disponible** = physique − bloqué. Le physique ne change **que par un mouvement** daté, signé et
@@ -1021,17 +1056,17 @@ puis semaine. Ajouté à `/api/pharmacies`, `/validated`, `/with-stocks`, `/{id}
 | PUT | `/api/officine/horaires` | Officine | { plages: [{ jour 1-7, ouverture "HH:mm", fermeture }] } ; remplace la semaine ; plusieurs plages par jour, sans chevauchement ; 24h/24 = 00:00-23:59 | PHA-04 | faite (Bloc 2) |
 | POST | `/api/officine/horaires/exceptions` | Officine | { date, fermee } ou { date, ouverture, fermeture, libelle } ; remplace l'exception du jour | PHA-04 | faite (Bloc 2) |
 | DELETE | `/api/officine/horaires/exceptions/{id}` | Officine | 204 | PHA-04 | faite (Bloc 2) |
-| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-03 | faite (Bloc 2) |
-| GET | `/api/officine/gardes` | Officine |  | PHA-03 | faite (Bloc 2) |
-| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-03 | faite (Bloc 2) |
-| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-03 | faite (Bloc 2) |
-| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-03 | faite (Bloc 2) |
-| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-03 | faite (Bloc 2) |
-| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-03 | faite (Bloc 2) |
+| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-04 | faite (Bloc 2) |
+| GET | `/api/officine/gardes` | Officine |  | PHA-04 | faite (Bloc 2) |
+| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-04 | faite (Bloc 2) |
+| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-04 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-04 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-04 | faite (Bloc 2) |
+| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-04 | faite (Bloc 2) |
 | GET | `/api/recherche?q=&lat=&lon=&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public | voir ci-dessous | REC-01, REC-02 | faite (Bloc 2) |
 | GET | `/api/geo/recherche?q=` | Public | choisir un quartier | REC-02 | existe |
 | GET | `/api/geo/inverse?lat=&lon=` | Public |  | REC-02 | existe |
-| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=` | Patient | attend le bloc 3 | REC-03 | nouvelle |
+| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=&partielles=` | Patient | officines qui couvrent l'ordonnance, voir ci-dessous | REC-03 | **faite** |
 | GET | `/api/pharmacies/{id}/itineraire?lat=&lon=` | Public |  | REC-04 | existe |
 
 **`GET /api/recherche`.** `q` : 2 caractères au moins. `tri` par défaut : `combine` avec une position,
@@ -1043,6 +1078,20 @@ pages ne se recouvrent pas. Réponse : `{ contenu, page, taille, total, pages }`
 indicateur, dateMaj, dosageCorrespond, pharmacieId, pharmacieNom, quartier, adresseComplete, telephone,
 latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score, etat`.
 
+**`GET /api/recherche/ordonnance/{prescriptionId}` (REC-03).** Pour le patient de l'ordonnance, qui
+doit être active (sinon 409) ; 403 pour tout autre rôle, 404 si l'ordonnance ne lui appartient pas.
+Seules les lignes restant à délivrer comptent (`quantite` = reliquat). Une officine validée couvre une
+ligne si son catalogue a une offre **réservable** du même produit (même règle que la correspondance :
+dénomination, dosage et forme normalisés) avec **au moins le reliquat disponible** ; l'unité de vente
+de l'offre est celle de la ligne. Par défaut, seules les officines qui couvrent **toutes** les lignes
+sont renvoyées ; `partielles=true` ajoute celles qui en couvrent au moins une. Ordre : complètes
+d'abord, puis nombre de lignes couvertes, distance à vol d'oiseau (si `lat`/`lon` au Cameroun), prix
+total, id. Résultat **indicatif** (le stock peut changer avant la réservation), **sans aucune
+quantité en stock** (STK-04). Chaque élément : `pharmacieId, pharmacieNom, quartier, adresseComplete,
+telephone, latitude, longitude, distanceKm, distanceType, etat, complete, lignesCouvertes,
+lignesTotal, prixTotal (prix × reliquat des lignes couvertes), lignes[]` ; chaque ligne : `ligneId,
+denomination, dosage, forme, quantite, unite, couverte, medicamentId, prix, indicateur`.
+
 **Anciennes routes, gardées pour le frontend actuel** (même format, comportement aligné) :
 
 - `PUT /api/medicaments/{id}/stock` : prix arrondi au franc ; une `quantiteDisponible` différente
@@ -1051,8 +1100,8 @@ latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score
 - `DELETE /api/medicaments/{id}/stock` : **désactive** l'offre (204) ; plus de suppression.
 - `POST /api/medicaments`, `/with-files` : le stock initial passe par un mouvement `ENTREE`.
 - `meds` de `/api/pharmacies/{id}/details`, `/with-stocks` et `med` de `/search` : offres visibles
-  seulement ; `stock` = **disponible** (et non plus le physique) ; ajout de `indicateur` et `dateMaj` ;
-  `prix` entier. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
+  seulement ; **plus aucune quantité** (ni `stock`, ni `disponible`, STK-04) : `indicateur`, `prix`
+  entier et `dateMaj` à la place. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
   `disponible`, `bloque`, `seuilAlerte`, `publiee`, `delivrable`, `active`.
 - `/api/pharmacies/search` et `POST /api/reservations` ne retiennent que les offres réservables.
 
@@ -1075,6 +1124,7 @@ Sans route :
 | GET | `/api/prescriptions/{id}` | Patient, Médecin, Officine | avec reliquat par ligne | ORD-03 | **disponible** |
 | POST | `/api/prescriptions/{id}/annuler` | Médecin | { version, motif } | ORD-04 | **disponible** |
 | POST | `/api/prescriptions/{id}/remplacer` | Médecin | { version } ; renvoie le nouveau brouillon (201) | ORD-05 | **disponible** |
+| GET | `/api/prescriptions/{id}/correspondances` | Officine destinataire | pour chaque ligne : `ligneId`, `ordre`, `denomination`, `dosage`, `forme`, `reliquat` et `offre` (l'offre correspondante de son catalogue, quantités comprises, ou `null`) ; 403 hors contexte officine, 404 si l'ordonnance ne lui est pas transmise | ORD-07 | **disponible** |
 | POST | `/api/prescriptions/{id}/partages` | Patient | { pharmacieId } | PAR-01 | **disponible** |
 | DELETE | `/api/prescriptions/{id}/partages/actif` | Patient | révoquer | PAR-02 | **disponible** |
 | POST | `/api/prescriptions/{id}/partages/transferer` | Patient | { pharmacieId } | PAR-02 | **disponible** |
@@ -1090,6 +1140,8 @@ Sans route :
 - ORD-07 : prescrit, engagé, délivré et reliquat sont renvoyés par `GET /api/prescriptions/{id}`. Le
   bloc 4 les met à jour par l'interface interne `PrescriptionsEngagementUseCase`
   (`engager`, `desengager`, `delivrer`), dans sa propre transaction.
+  Pour trouver l'offre d'une officine qui correspond à une ligne, il utilise
+  `CorrespondancesUseCase.offreCorrespondante(pharmacieId, ligne)`.
 - PAR-03 : automatique (expiration, annulation, correction, délivrance totale) : le partage passe à `TERMINE`.
 
 **Règles du bloc 3 (déjà en place)**
@@ -1100,8 +1152,9 @@ Sans route :
 - **Habilitation** : un médecin n'émet que si son compte a le rôle `medecin` **et** une habilitation
   `MEDECIN` validée par l'administrateur, non suspendue et non expirée (bloc 1, IDN-04/05 :
   `POST /api/habilitations`). Sinon : 403.
-- **Lignes** : `referentielId` désigne un médicament du référentiel. Provisoirement, c'est l'`id` d'un
-  médicament de `/api/medicaments`, en attendant le référentiel commun du bloc 2 (REF-01). 20 lignes
+- **Lignes** : `referentielId` est l'`id` d'un médicament du catalogue d'une officine (il n'y a pas
+  de référentiel commun). Seuls les médicaments dont l'offre est **active** et dont l'officine est
+  **validée** sont acceptés ; sinon 400 « Médicament introuvable dans le référentiel ». 20 lignes
   au plus ; quantité de 1 à 999 ; `posologie` et `unite` obligatoires.
 - **Émission** : code `ORD-AAAA-NNNNNN` (affichage seulement, ne donne aucun droit), expiration par
   défaut à 90 jours (1 an au plus), empreinte SHA-256, mention « Signature technique, sans valeur

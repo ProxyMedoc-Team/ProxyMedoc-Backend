@@ -2,6 +2,7 @@ package com.yowyob.proxymedoc.adapter.in.web.security;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -17,6 +18,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.reactive.CorsConfigurationSource;
 import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
 import org.springframework.web.server.ServerWebExchange;
+import org.springframework.security.oauth2.server.resource.web.server.authentication.ServerBearerTokenAuthenticationConverter;
 import reactor.core.publisher.Mono;
 
 /**
@@ -27,6 +29,11 @@ import reactor.core.publisher.Mono;
 @Configuration
 @EnableWebFluxSecurity
 public class SecurityConfiguration {
+
+    private static final Set<String> SANS_AUTHENTIFICATION_PAR_JETON =
+            Set.of("/api/auth/login", "/api/auth/refresh", "/api/auth/logout");
+    private static final ServerBearerTokenAuthenticationConverter
+            LECTEUR_JETON = new ServerBearerTokenAuthenticationConverter();
 
     private static final String PATIENT = "PATIENT";
     private static final String PHARMACIE = "PHARMACIE";
@@ -58,7 +65,8 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.POST, "/api/auth/verify", "/api/auth/verify/renvoyer").permitAll()
                         .pathMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         // --- Authentification (relayée vers le Kernel) ---
-                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",
+                                "/api/auth/refresh", "/api/auth/logout").permitAll()
                         // --- Fichiers ---
                         // Ordonnances (données médicales) : jamais servies en statique, seulement via
                         // GET /api/ordonnances/{id}/fichier qui vérifie le patient / la pharmacie.
@@ -120,6 +128,11 @@ public class SecurityConfiguration {
                         // Tout le reste : connecté (contrôle du propriétaire dans les cas d'usage)
                         .anyExchange().authenticated())
                 .oauth2ResourceServer(o -> o
+                        // Connexion, rafraîchissement, déconnexion : un jeton d'accès expiré dans
+                        // l'en-tête ne doit pas les bloquer (401) ; ces routes ne l'utilisent pas pour
+                        // authentifier (la déconnexion le relaie seulement au Kernel).
+                        .bearerTokenConverter(ex -> SANS_AUTHENTIFICATION_PAR_JETON.contains(ex.getRequest().getPath().value())
+                                ? Mono.empty() : LECTEUR_JETON.convert(ex))
                         .jwt(j -> j.jwtDecoder(decodeur).jwtAuthenticationConverter(convertisseur))
                         .authenticationEntryPoint((ex, err) -> erreur(ex, HttpStatus.UNAUTHORIZED, "Session expirée ou jeton invalide")))
                 .build();

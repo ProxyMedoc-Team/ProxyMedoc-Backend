@@ -47,6 +47,18 @@ public interface IdentiteKernelPort {
     Mono<Jetons> inscription(NouveauCompte compte);
 
     /**
+     * IDN-02 : nouveaux jetons à partir du jeton de rafraîchissement (qui peut lui-même être
+     * renouvelé). Jeton inconnu, expiré ou révoqué : {@code IdentifiantsInvalidesException} (401).
+     */
+    Mono<Jetons> rafraichir(String refreshToken);
+
+    /**
+     * IDN-02 : révoque le jeton de rafraîchissement. Sans effet s'il est déjà invalide (la
+     * déconnexion réussit toujours). Le jeton d'accès, de courte durée, expire de lui-même.
+     */
+    Mono<Void> deconnexion(String accessToken, String refreshToken);
+
+    /**
      * Email du compte connecté, lu auprès du service d'identité quand le jeton ne le porte pas (le
      * jeton du Kernel n'a pas de champ email). Vide s'il est introuvable.
      */

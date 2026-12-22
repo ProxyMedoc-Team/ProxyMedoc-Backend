@@ -138,8 +138,12 @@ verifier(r.s === 200 && r.d.publiee === false && r.d.physique === 2, 'offre dép
 r = await appel('GET', `/api/pharmacies/${id1}/offres`);
 verifier(!r.d.some(o => o.id === medB), 'offre non publiée absente de la fiche publique', r.d.map(o => o.id));
 r = await appel('GET', `/api/pharmacies/${id1}/details`);
-verifier(!r.d.meds.some(m => m.id === medB) && r.d.meds.every(m => m.stock === undefined || typeof m.stock === 'number'),
-  'offre non publiée absente de /details (ancienne route)', r.d.meds.map(m => m.id));
+verifier(!r.d.meds.some(m => m.id === medB), 'offre non publiée absente de /details (ancienne route)', r.d.meds.map(m => m.id));
+verifier(r.d.meds.length > 0 && r.d.meds.every(m => !('stock' in m) && !('disponible' in m) && !('bloque' in m) && m.indicateur),
+  'STK-04 : /details ne donne aucune quantité, seulement l\'indicateur', r.d.meds);
+r = await appel('GET', '/api/pharmacies/with-stocks');
+verifier(r.s === 200 && r.d.some(p => p.meds?.length) && r.d.every(p => (p.meds ?? []).every(m => !('stock' in m) && !('disponible' in m) && m.indicateur)),
+  'STK-04 : /with-stocks ne donne aucune quantité', r.d.flatMap(p => p.meds ?? []).slice(0, 3));
 r = await appel('POST', '/api/reservations', { jeton: patient, json: { medicamentId: medB, pharmacieId: id1, quantite: 1 } });
 verifier(r.s === 400, 'offre non publiée : réservation refusée', r);
 r = await appel('PATCH', `/api/officine/offres/${medB}`, { jeton: ph1, json: { publiee: true, delivrable: false } });
@@ -212,7 +216,8 @@ await appel('PATCH', `/api/officine/offres/${medA2}`, { jeton: ph2, json: { publ
 r = await appel('GET', `/api/recherche?q=${q(nomA)}`);
 verifier(r.d.total === 1, 'offre non publiée absente de la recherche', r.d);
 r = await appel('GET', `/api/pharmacies/search?q=${q(nomA)}`);
-verifier(r.s === 200 && r.d.length === 1 && r.d[0].med.stock === 23 && r.d[0].etat, 'ancienne recherche : même filtre, stock = disponible, état ajouté', r.d);
+verifier(r.s === 200 && r.d.length === 1 && !('stock' in r.d[0].med) && r.d[0].med.indicateur && r.d[0].etat,
+  'ancienne recherche : même filtre, sans quantité (STK-04), indicateur et état', r.d);
 await appel('PATCH', `/api/officine/offres/${medA2}`, { jeton: ph2, json: { publiee: true } });
 
 // ---------- 8. PHA-04 : horaires et état ----------

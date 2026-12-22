@@ -33,4 +33,14 @@ public class IdentiteIndisponibleAdapter implements IdentiteKernelPort {
     public Mono<Jetons> inscription(NouveauCompte compte) {
         return Mono.error(new ServiceIndisponibleException(MESSAGE));
     }
+
+    @Override
+    public Mono<Jetons> rafraichir(String refreshToken) {
+        return Mono.error(new ServiceIndisponibleException(MESSAGE));
+    }
+
+    @Override
+    public Mono<Void> deconnexion(String accessToken, String refreshToken) {
+        return Mono.empty();
+    }
 }
