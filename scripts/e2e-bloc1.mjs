@@ -139,6 +139,13 @@ async function brouillon() {
 }
 let [p1, v1, s1] = await brouillon();
 verifier(s1 === 200, 'brouillon d\'ordonnance', s1);
+await appel('POST', `/api/officine/offres/${medId}/desactiver`, { jeton: t1 });
+r = await appel('POST', '/api/prescriptions', { jeton: medecin, json: { patientId } });
+r = await appel('PUT', `/api/prescriptions/${r.d.id}/lignes`, { jeton: medecin, json: { version: r.d.version,
+  lignes: [{ referentielId: medId, posologie: '1 gélule', quantite: 1, unite: 'boîte' }] } });
+verifier(r.s === 400, 'offre désactivée : plus prescriptible', r);
+r = await appel('POST', `/api/officine/offres/${medId}/reactiver`, { jeton: t1 });
+verifier(r.s === 200, 'offre réactivée', r);
 r = await appel('POST', `/api/prescriptions/${p1}/emettre`, { jeton: medecin, json: { version: v1 } });
 verifier(r.s === 403, 'médecin non habilité : émission refusée', r);
 

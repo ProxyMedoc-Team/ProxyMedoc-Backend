@@ -292,7 +292,7 @@ Ici `statut` vaut `active`, `attente`, `suspendue` ou `rejetee`.
 **Stock indicatif (STK-04)** : le public ne voit jamais la quantité exacte, seulement `indicateur`
 (`DISPONIBLE`, `STOCK_FAIBLE` quand le disponible est au plus égal au seuil d'alerte, `RUPTURE`) et
 `dateMaj`. Seule l'officine elle-même (`/api/pharmacies/me`) reçoit en plus `stock` (physique),
-`quantiteBloquee`, `disponible` et `seuilAlerte`. ⚠️ Le champ `stock` a disparu des réponses publiques
+`bloque`, `disponible` et `seuilAlerte`. ⚠️ Le champ `stock` a disparu des réponses publiques
 (`/with-stocks`, `/{id}/details`, recherche) : le frontend doit utiliser `indicateur`.
 
 ### GET `/api/pharmacies/search?q=paracetamol 500&lat=3.87&lon=11.52`
@@ -949,8 +949,9 @@ Chaque action reste attribuée au compte personnel qui l'a faite (pas de code de
 > **Décision (décembre 2026) : catalogue propre à chaque officine.** Il n'y a pas de référentiel
 > commun : REF-01 à REF-03 sont abandonnés. Une **offre** est un médicament du catalogue d'une
 > officine, avec son prix et son stock ; **son identifiant est celui du médicament**.
-> Les routes marquées *faite (Bloc 2)* sont disponibles sur la branche `feature/bloc2-catalogue`.
-> Rôle « Officine » : pour l'instant le rôle `PHARMACIE` (titulaire et préparateur arriveront avec le bloc 1).
+> Les routes marquées *faite (Bloc 2)* sont disponibles sur `main` (fusionnées avec la PR #6).
+> Rôle « Officine » : un membre actif de l'officine (titulaire ou préparateur, bloc 1 : IDN-06),
+> dans le contexte de cette officine (IDN-08). Répartition des droits : voir la section 10.
 
 **Même produit d'un catalogue à l'autre.** Deux fiches désignent le même médicament quand leurs
 **dénomination, dosage et forme galénique normalisés** sont égaux : sans accents ni majuscules,
@@ -1000,13 +1001,13 @@ puis semaine. Ajouté à `/api/pharmacies`, `/validated`, `/with-stocks`, `/{id}
 | PUT | `/api/officine/horaires` | Officine | { plages: [{ jour 1-7, ouverture "HH:mm", fermeture }] } ; remplace la semaine ; plusieurs plages par jour, sans chevauchement ; 24h/24 = 00:00-23:59 | PHA-04 | faite (Bloc 2) |
 | POST | `/api/officine/horaires/exceptions` | Officine | { date, fermee } ou { date, ouverture, fermeture, libelle } ; remplace l'exception du jour | PHA-04 | faite (Bloc 2) |
 | DELETE | `/api/officine/horaires/exceptions/{id}` | Officine | 204 | PHA-04 | faite (Bloc 2) |
-| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-03 | faite (Bloc 2) |
-| GET | `/api/officine/gardes` | Officine |  | PHA-03 | faite (Bloc 2) |
-| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-03 | faite (Bloc 2) |
-| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-03 | faite (Bloc 2) |
-| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-03 | faite (Bloc 2) |
-| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-03 | faite (Bloc 2) |
-| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-03 | faite (Bloc 2) |
+| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-04 | faite (Bloc 2) |
+| GET | `/api/officine/gardes` | Officine |  | PHA-04 | faite (Bloc 2) |
+| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-04 | faite (Bloc 2) |
+| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-04 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-04 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-04 | faite (Bloc 2) |
+| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-04 | faite (Bloc 2) |
 | GET | `/api/recherche?q=&lat=&lon=&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public | voir ci-dessous | REC-01, REC-02 | faite (Bloc 2) |
 | GET | `/api/geo/recherche?q=` | Public | choisir un quartier | REC-02 | existe |
 | GET | `/api/geo/inverse?lat=&lon=` | Public |  | REC-02 | existe |
@@ -1030,8 +1031,8 @@ latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score
 - `DELETE /api/medicaments/{id}/stock` : **désactive** l'offre (204) ; plus de suppression.
 - `POST /api/medicaments`, `/with-files` : le stock initial passe par un mouvement `ENTREE`.
 - `meds` de `/api/pharmacies/{id}/details`, `/with-stocks` et `med` de `/search` : offres visibles
-  seulement ; `stock` = **disponible** (et non plus le physique) ; ajout de `indicateur` et `dateMaj` ;
-  `prix` entier. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
+  seulement ; **plus aucune quantité** (ni `stock`, ni `disponible`, STK-04) : `indicateur`, `prix`
+  entier et `dateMaj` à la place. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
   `disponible`, `bloque`, `seuilAlerte`, `publiee`, `delivrable`, `active`.
 - `/api/pharmacies/search` et `POST /api/reservations` ne retiennent que les offres réservables.
 
@@ -1082,8 +1083,9 @@ Sans route :
 - **Habilitation** : un médecin n'émet que si son compte a le rôle `medecin` **et** une habilitation
   `MEDECIN` validée par l'administrateur, non suspendue et non expirée (bloc 1, IDN-04/05 :
   `POST /api/habilitations`). Sinon : 403.
-- **Lignes** : `referentielId` désigne un médicament du référentiel. Provisoirement, c'est l'`id` d'un
-  médicament de `/api/medicaments`, en attendant le référentiel commun du bloc 2 (REF-01). 20 lignes
+- **Lignes** : `referentielId` est l'`id` d'un médicament du catalogue d'une officine (il n'y a pas
+  de référentiel commun). Seuls les médicaments dont l'offre est **active** et dont l'officine est
+  **validée** sont acceptés ; sinon 400 « Médicament introuvable dans le référentiel ». 20 lignes
   au plus ; quantité de 1 à 999 ; `posologie` et `unite` obligatoires.
 - **Émission** : code `ORD-AAAA-NNNNNN` (affichage seulement, ne donne aucun droit), expiration par
   défaut à 90 jours (1 an au plus), empreinte SHA-256, mention « Signature technique, sans valeur
