@@ -949,8 +949,9 @@ Chaque action reste attribuée au compte personnel qui l'a faite (pas de code de
 > **Décision (décembre 2026) : catalogue propre à chaque officine.** Il n'y a pas de référentiel
 > commun : REF-01 à REF-03 sont abandonnés. Une **offre** est un médicament du catalogue d'une
 > officine, avec son prix et son stock ; **son identifiant est celui du médicament**.
-> Les routes marquées *faite (Bloc 2)* sont disponibles sur la branche `feature/bloc2-catalogue`.
-> Rôle « Officine » : pour l'instant le rôle `PHARMACIE` (titulaire et préparateur arriveront avec le bloc 1).
+> Les routes marquées *faite (Bloc 2)* sont disponibles sur `main` (fusionnées avec la PR #6).
+> Rôle « Officine » : un membre actif de l'officine (titulaire ou préparateur, bloc 1 : IDN-06),
+> dans le contexte de cette officine (IDN-08). Répartition des droits : voir la section 10.
 
 **Stock.** Trois quantités : **physique** (en rayon), **bloqué** (réservé, géré par le bloc 4) et
 **disponible** = physique − bloqué. Le physique ne change **que par un mouvement** daté, signé et
@@ -991,13 +992,13 @@ puis semaine. Ajouté à `/api/pharmacies`, `/validated`, `/with-stocks`, `/{id}
 | PUT | `/api/officine/horaires` | Officine | { plages: [{ jour 1-7, ouverture "HH:mm", fermeture }] } ; remplace la semaine ; plusieurs plages par jour, sans chevauchement ; 24h/24 = 00:00-23:59 | PHA-04 | faite (Bloc 2) |
 | POST | `/api/officine/horaires/exceptions` | Officine | { date, fermee } ou { date, ouverture, fermeture, libelle } ; remplace l'exception du jour | PHA-04 | faite (Bloc 2) |
 | DELETE | `/api/officine/horaires/exceptions/{id}` | Officine | 204 | PHA-04 | faite (Bloc 2) |
-| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-03 | faite (Bloc 2) |
-| GET | `/api/officine/gardes` | Officine |  | PHA-03 | faite (Bloc 2) |
-| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-03 | faite (Bloc 2) |
-| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-03 | faite (Bloc 2) |
-| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-03 | faite (Bloc 2) |
-| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-03 | faite (Bloc 2) |
-| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-03 | faite (Bloc 2) |
+| POST | `/api/officine/gardes` | Officine | { debut, fin } "AAAA-MM-JJTHH:mm" heure du Cameroun, 7 j max → EN_ATTENTE, admins notifiés ; chevauchement → 409 | PHA-04 | faite (Bloc 2) |
+| GET | `/api/officine/gardes` | Officine |  | PHA-04 | faite (Bloc 2) |
+| POST | `/api/officine/gardes/{id}/annuler` | Officine | en attente, ou validée pas encore finie | PHA-04 | faite (Bloc 2) |
+| GET | `/api/admin/gardes?statut=EN_ATTENTE\|VALIDEE\|REJETEE\|ANNULEE\|TOUTES&page=&taille=` | Admin |  | PHA-04 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/valider` | Admin | 409 si déjà traitée ou si une garde validée chevauche | PHA-04 | faite (Bloc 2) |
+| POST | `/api/admin/gardes/{id}/rejeter` | Admin | { motif } requis | PHA-04 | faite (Bloc 2) |
+| GET | `/api/pharmacies/de-garde?date=AAAA-MM-JJ` | Public | aujourd'hui par défaut | PHA-04 | faite (Bloc 2) |
 | GET | `/api/recherche?q=&lat=&lon=&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public | voir ci-dessous | REC-01, REC-02 | faite (Bloc 2) |
 | GET | `/api/geo/recherche?q=` | Public | choisir un quartier | REC-02 | existe |
 | GET | `/api/geo/inverse?lat=&lon=` | Public |  | REC-02 | existe |
