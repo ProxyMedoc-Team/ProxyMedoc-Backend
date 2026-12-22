@@ -1011,7 +1011,7 @@ puis semaine. Ajouté à `/api/pharmacies`, `/validated`, `/with-stocks`, `/{id}
 | GET | `/api/recherche?q=&lat=&lon=&tri=distance\|prix\|combine&rayon=&quartier=&page=&taille=` | Public | voir ci-dessous | REC-01, REC-02 | faite (Bloc 2) |
 | GET | `/api/geo/recherche?q=` | Public | choisir un quartier | REC-02 | existe |
 | GET | `/api/geo/inverse?lat=&lon=` | Public |  | REC-02 | existe |
-| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=` | Patient | attend le bloc 3 | REC-03 | nouvelle |
+| GET | `/api/recherche/ordonnance/{prescriptionId}?lat=&lon=&partielles=` | Patient | officines qui couvrent l'ordonnance, voir ci-dessous | REC-03 | **faite** |
 | GET | `/api/pharmacies/{id}/itineraire?lat=&lon=` | Public |  | REC-04 | existe |
 
 **`GET /api/recherche`.** `q` : 2 caractères au moins. `tri` par défaut : `combine` avec une position,
@@ -1022,6 +1022,20 @@ pages ne se recouvrent pas. Réponse : `{ contenu, page, taille, total, pages }`
 `medicamentId, denomination, dosage, formeGalenique, categorie, exigeOrdonnance, imageUrl, prix,
 indicateur, dateMaj, dosageCorrespond, pharmacieId, pharmacieNom, quartier, adresseComplete, telephone,
 latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score, etat`.
+
+**`GET /api/recherche/ordonnance/{prescriptionId}` (REC-03).** Pour le patient de l'ordonnance, qui
+doit être active (sinon 409) ; 403 pour tout autre rôle, 404 si l'ordonnance ne lui appartient pas.
+Seules les lignes restant à délivrer comptent (`quantite` = reliquat). Une officine validée couvre une
+ligne si son catalogue a une offre **réservable** du même produit (même règle que la correspondance :
+dénomination, dosage et forme normalisés) avec **au moins le reliquat disponible** ; l'unité de vente
+de l'offre est celle de la ligne. Par défaut, seules les officines qui couvrent **toutes** les lignes
+sont renvoyées ; `partielles=true` ajoute celles qui en couvrent au moins une. Ordre : complètes
+d'abord, puis nombre de lignes couvertes, distance à vol d'oiseau (si `lat`/`lon` au Cameroun), prix
+total, id. Résultat **indicatif** (le stock peut changer avant la réservation), **sans aucune
+quantité en stock** (STK-04). Chaque élément : `pharmacieId, pharmacieNom, quartier, adresseComplete,
+telephone, latitude, longitude, distanceKm, distanceType, etat, complete, lignesCouvertes,
+lignesTotal, prixTotal (prix × reliquat des lignes couvertes), lignes[]` ; chaque ligne : `ligneId,
+denomination, dosage, forme, quantite, unite, couverte, medicamentId, prix, indicateur`.
 
 **Anciennes routes, gardées pour le frontend actuel** (même format, comportement aligné) :
 
