@@ -61,6 +61,8 @@ public class SecurityConfiguration {
                         .pathMatchers("/actuator/health/**", "/actuator/info").permitAll()
                         // Supervision (TEC-04) : temps de réponse, taux d'erreurs… pour l'admin seulement.
                         .pathMatchers("/actuator/metrics", "/actuator/metrics/**").hasRole(ADMIN)
+                        // IDN-01 : un email non vérifié empêche de se connecter, la vérification est donc publique.
+                        .pathMatchers(HttpMethod.POST, "/api/auth/verify", "/api/auth/verify/renvoyer").permitAll()
                         .pathMatchers("/v3/api-docs/**", "/swagger-ui.html", "/swagger-ui/**", "/webjars/**").permitAll()
                         // --- Authentification (relayée vers le Kernel) ---
                         .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register",

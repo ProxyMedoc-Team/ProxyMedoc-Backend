@@ -43,6 +43,25 @@ r = await appel('POST', '/api/auth/register', { json: { role: 'medecin', nom: 'N
 verifier(r.s === 200 && r.d.user?.role === 'medecin', 'inscription médecin', r);
 const medecin = r.d.token;
 
+// ---------- IDN-01 : vérification du contact (mode développement : le code est renvoyé dans codeDev) ----------
+r = await appel('POST', '/api/auth/verify/renvoyer', { json: { canal: 'telephone', telephone: '+237690000001' } });
+verifier(r.s === 200 && r.d.defi && /^\d{6}$/.test(r.d.codeDev) && r.d.expireDansSecondes > 0, 'code OTP envoyé par SMS (défi + code de dev)', r);
+const defiSms = r.d.defi, codeSms = r.d.codeDev;
+r = await appel('POST', '/api/auth/verify', { json: { canal: 'telephone', defi: defiSms, code: codeSms === '000000' ? '111111' : '000000' } });
+verifier(r.s === 400, 'mauvais code : 400', r);
+r = await appel('POST', '/api/auth/verify', { json: { canal: 'telephone', defi: defiSms, code: codeSms } });
+verifier(r.s === 200 && r.d.success && r.d.canal === 'telephone', 'téléphone vérifié', r);
+r = await appel('POST', '/api/auth/verify', { json: { canal: 'telephone', defi: defiSms, code: codeSms } });
+verifier(r.s === 400, 'un code ne sert qu\'une fois', r);
+r = await appel('POST', '/api/auth/verify/renvoyer', { json: { canal: 'email', email: `p.${run}@test.cm` } });
+verifier(r.s === 200 && !r.d.defi && r.d.codeDev, 'lien de vérification envoyé par email', r);
+r = await appel('POST', '/api/auth/verify', { json: { canal: 'email', token: r.d.codeDev } });
+verifier(r.s === 200 && r.d.canal === 'email', 'email vérifié par le lien', r);
+r = await appel('POST', '/api/auth/verify', { json: { canal: 'fax', code: '1' } });
+verifier(r.s === 400, 'canal inconnu : 400', r);
+r = await appel('POST', '/api/auth/verify/renvoyer', { json: { canal: 'telephone' } });
+verifier(r.s === 400, 'téléphone manquant : 400', r);
+
 async function officine(n) {
   const f = new FormData();
   Object.entries({ role: 'pharmacie', nom: 'Titulaire' + n, prenom: 'E2E', email: `t${n}.${run}@test.cm`, phone: '69000009' + n, password: MDP,

@@ -25,6 +25,7 @@ import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.DemandeInscripti
 import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.Identite;
 import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase.ProfilCree;
 import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort;
+import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort.Canal;
 import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort.Jetons;
 import com.yowyob.proxymedoc.application.port.out.IdentiteKernelPort.NouveauCompte;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
@@ -168,6 +169,61 @@ public class AuthController {
         m.put("profilRequis", s.utilisateur() == null);
         m.put("email", s.email());
         return m;
+    }
+
+    // ------------------------------------------------------------------ IDN-01 : vérification du contact
+
+    /**
+     * IDN-01 : (re)envoie la vérification. {"canal": "email", "email"} : le service d'identité renvoie
+     * le lien de vérification. {"canal": "telephone", "telephone"} : un code OTP part par SMS ; la
+     * réponse contient le {@code defi} à renvoyer avec le code à {@code /api/auth/verify}.
+     */
+    @PostMapping("/verify/renvoyer")
+    public Mono<Map<String, Object>> renvoyerVerification(@RequestBody Map<String, Object> corps,
+                                                          @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String autorisation) {
+        Canal canal = canal(corps);
+        String destinataire = texte(corps, canal == Canal.EMAIL ? "email" : "telephone");
+        return identite.envoyerVerification(canal, destinataire, jetonPorteur(autorisation))
+                .map(v -> {
+                    Map<String, Object> m = new HashMap<>();
+                    m.put("success", true);
+                    m.put("canal", v.canal() == Canal.EMAIL ? "email" : "telephone");
+                    m.put("message", v.canal() == Canal.EMAIL ? "Lien de vérification envoyé par email"
+                            : "Code de vérification envoyé par SMS");
+                    m.put("defi", v.defi());
+                    m.put("expireDansSecondes", v.expireDansSecondes());
+                    if (v.codeDev() != null) {
+                        m.put("codeDev", v.codeDev());
+                    }
+                    return m;
+                });
+    }
+
+    /**
+     * IDN-01 : confirme le contact. {"canal": "email", "token"} (jeton du lien reçu) ou
+     * {"canal": "telephone", "defi", "code"}. 400 si la preuve est invalide ou expirée.
+     */
+    @PostMapping("/verify")
+    public Mono<Map<String, Object>> verifier(@RequestBody Map<String, Object> corps,
+                                              @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String autorisation) {
+        Canal canal = canal(corps);
+        String preuve = texte(corps, canal == Canal.EMAIL ? "token" : "defi");
+        return identite.confirmerVerification(canal, preuve, texte(corps, "code"), jetonPorteur(autorisation))
+                .thenReturn(Map.<String, Object>of("success", true, "canal", canal == Canal.EMAIL ? "email" : "telephone",
+                        "message", canal == Canal.EMAIL ? "Email vérifié" : "Téléphone vérifié"));
+    }
+
+    private static Canal canal(Map<String, Object> corps) {
+        return switch (texte(corps, "canal").toLowerCase(Locale.ROOT)) {
+            case "email", "e-mail", "mail" -> Canal.EMAIL;
+            case "telephone", "téléphone", "sms", "phone" -> Canal.TELEPHONE;
+            default -> throw new IllegalArgumentException("Canal requis : « email » ou « telephone »");
+        };
+    }
+
+    private static String jetonPorteur(String autorisation) {
+        return autorisation != null && autorisation.regionMatches(true, 0, "Bearer ", 0, 7)
+                ? autorisation.substring(7).trim() : null;
     }
 
     private static Map<String, Object> reponse(String message, Jetons jetons, Utilisateur u, ProfilCree cree) {
