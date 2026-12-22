@@ -292,7 +292,7 @@ Ici `statut` vaut `active`, `attente`, `suspendue` ou `rejetee`.
 **Stock indicatif (STK-04)** : le public ne voit jamais la quantité exacte, seulement `indicateur`
 (`DISPONIBLE`, `STOCK_FAIBLE` quand le disponible est au plus égal au seuil d'alerte, `RUPTURE`) et
 `dateMaj`. Seule l'officine elle-même (`/api/pharmacies/me`) reçoit en plus `stock` (physique),
-`quantiteBloquee`, `disponible` et `seuilAlerte`. ⚠️ Le champ `stock` a disparu des réponses publiques
+`bloque`, `disponible` et `seuilAlerte`. ⚠️ Le champ `stock` a disparu des réponses publiques
 (`/with-stocks`, `/{id}/details`, recherche) : le frontend doit utiliser `indicateur`.
 
 ### GET `/api/pharmacies/search?q=paracetamol 500&lat=3.87&lon=11.52`
@@ -1022,8 +1022,8 @@ latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score
 - `DELETE /api/medicaments/{id}/stock` : **désactive** l'offre (204) ; plus de suppression.
 - `POST /api/medicaments`, `/with-files` : le stock initial passe par un mouvement `ENTREE`.
 - `meds` de `/api/pharmacies/{id}/details`, `/with-stocks` et `med` de `/search` : offres visibles
-  seulement ; `stock` = **disponible** (et non plus le physique) ; ajout de `indicateur` et `dateMaj` ;
-  `prix` entier. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
+  seulement ; **plus aucune quantité** (ni `stock`, ni `disponible`, STK-04) : `indicateur`, `prix`
+  entier et `dateMaj` à la place. Dans `/api/pharmacies/me`, l'officine voit tout : `stock` = physique, plus
   `disponible`, `bloque`, `seuilAlerte`, `publiee`, `delivrable`, `active`.
 - `/api/pharmacies/search` et `POST /api/reservations` ne retiennent que les offres réservables.
 

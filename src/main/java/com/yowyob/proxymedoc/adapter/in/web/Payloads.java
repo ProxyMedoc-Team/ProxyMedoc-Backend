@@ -92,9 +92,10 @@ final class Payloads {
     }
 
     /**
-     * Un médicament tel que vendu par une pharmacie (format historique du frontend). « stock » vaut
-     * le physique pour l'officine elle-même (complet) et le disponible (physique − réservé) pour le
-     * public, qui reçoit aussi l'indicateur STK-04.
+     * Un médicament tel que vendu par une pharmacie (format historique du frontend). STK-04 : le
+     * public ne reçoit jamais de quantité, seulement « indicateur », « prix » et « dateMaj ». Les
+     * quantités (« stock » = physique, « disponible », « bloque ») ne sont données qu'à l'officine
+     * elle-même (complet, GET /api/pharmacies/me).
      */
     static Map<String, Object> medicament(LigneCatalogue l, boolean complet) {
         Medicament med = l.medicament();
@@ -104,10 +105,10 @@ final class Payloads {
         m.put("nom", med.getDenomination());
         m.put("denomination", med.getDenomination());
         m.put("prix", prix(s));
-        m.put("stock", complet ? s.physique() : s.disponible());
         m.put("indicateur", s.indicateur().name());
         m.put("dateMaj", s.getMajLe());
         if (complet) {
+            m.put("stock", s.physique());
             m.put("disponible", s.disponible());
             m.put("bloque", s.bloque());
             m.put("seuilAlerte", s.seuil());
