@@ -103,6 +103,41 @@ public class KernelIdentiteAdapter implements IdentiteKernelPort {
                                 + "terminer votre inscription."));
     }
 
+    /** POST /api/auth/refresh { refreshToken } → { data: { accessToken, refreshToken, … } }. */
+    @Override
+    public Mono<Jetons> rafraichir(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return Mono.error(new IllegalArgumentException("Le jeton de rafraîchissement est requis"));
+        }
+        return post("/api/auth/refresh", Map.of("refreshToken", refreshToken))
+                .onErrorMap(WebClientResponseException.class, e -> e.getStatusCode().is4xxClientError()
+                        ? new IdentifiantsInvalidesException("Session expirée : reconnectez-vous")
+                        : new ServiceIndisponibleException("Le service de connexion ne répond pas"))
+                .flatMap(r -> chercher(r, "accessToken")
+                        .map(a -> Mono.just(new Jetons(a, chercher(r, "refreshToken").orElse(refreshToken))))
+                        .orElseGet(() -> Mono.error(new ServiceIndisponibleException("Réponse de rafraîchissement inattendue"))));
+    }
+
+    /**
+     * POST /api/auth/logout { refreshToken }, avec le jeton d'accès s'il est fourni. Un jeton déjà
+     * invalide (4xx) n'empêche pas la déconnexion ; seule une panne du Kernel est signalée.
+     */
+    @Override
+    public Mono<Void> deconnexion(String accessToken, String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return Mono.empty();
+        }
+        WebClient.RequestBodySpec requete = kernel.post().uri("/api/auth/logout");
+        if (accessToken != null && !accessToken.isBlank()) {
+            requete = requete.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken);
+        }
+        return requete.bodyValue(Map.of("refreshToken", refreshToken)).retrieve().toBodilessEntity().timeout(DELAI)
+                .then()
+                .onErrorResume(WebClientResponseException.class, e -> e.getStatusCode().is4xxClientError()
+                        ? Mono.empty()
+                        : Mono.error(new ServiceIndisponibleException("Le service de connexion ne répond pas")));
+    }
+
     /**
      * Le Kernel refuse un email comme username : 3 à 32 caractères, lettres, chiffres, « . », « _ »
      * ou « - », commençant et finissant par une lettre ou un chiffre. On part de la partie locale de

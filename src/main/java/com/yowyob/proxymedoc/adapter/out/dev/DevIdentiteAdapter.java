@@ -1,10 +1,15 @@
 package com.yowyob.proxymedoc.adapter.out.dev;
 
+import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Base64;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.SecretKey;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -29,6 +34,18 @@ public class DevIdentiteAdapter implements IdentiteKernelPort {
 
     public static final String EMETTEUR = "proxymedoc-dev";
     private static final int LONGUEUR_MIN = 8;
+    private static final Duration DUREE_RAFRAICHISSEMENT = Duration.ofDays(30);
+
+    /** Session ouverte par un jeton de rafraîchissement. */
+    private record Session(String subject, String email, Instant expiration) {
+    }
+
+    /**
+     * Jetons de rafraîchissement opaques (jamais des JWT : ils ne peuvent pas servir de jeton
+     * d'accès), gardés en mémoire : un redémarrage du backend de développement oblige à se reconnecter.
+     */
+    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final SecureRandom aleatoire = new SecureRandom();
 
     private final DatabaseClient db;
     private final NimbusJwtEncoder encodeur;
@@ -54,7 +71,7 @@ public class DevIdentiteAdapter implements IdentiteKernelPort {
                 .publishOn(Schedulers.boundedElastic())
                 .filter(c -> hachage.matches(motDePasse == null ? "" : motDePasse, c[1]))
                 .switchIfEmpty(Mono.error(new IdentifiantsInvalidesException("Identifiants invalides")))
-                .map(c -> new Jetons(jeton(c[0], e), null));
+                .map(c -> jetons(c[0], e));
     }
 
     @Override
@@ -74,7 +91,37 @@ public class DevIdentiteAdapter implements IdentiteKernelPort {
                                 + "VALUES (:email, :subject, :hash, :date)")
                         .bind("email", e).bind("subject", subject).bind("hash", hash).bind("date", LocalDateTime.now())
                         .then())
-                .then(Mono.fromSupplier(() -> new Jetons(jeton(subject, e), null)));
+                .then(Mono.fromSupplier(() -> jetons(subject, e)));
+    }
+
+    /** Le jeton présenté est consommé : chaque rafraîchissement en délivre un nouveau (rotation). */
+    @Override
+    public Mono<Jetons> rafraichir(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return Mono.error(new IllegalArgumentException("Le jeton de rafraîchissement est requis"));
+        }
+        Session s = sessions.remove(refreshToken);
+        if (s == null || s.expiration().isBefore(Instant.now())) {
+            return Mono.error(new IdentifiantsInvalidesException("Session expirée : reconnectez-vous"));
+        }
+        return Mono.just(jetons(s.subject(), s.email()));
+    }
+
+    @Override
+    public Mono<Void> deconnexion(String accessToken, String refreshToken) {
+        if (refreshToken != null) {
+            sessions.remove(refreshToken);
+        }
+        return Mono.empty();
+    }
+
+    private Jetons jetons(String subject, String email) {
+        sessions.values().removeIf(s -> s.expiration().isBefore(Instant.now()));
+        byte[] octets = new byte[32];
+        aleatoire.nextBytes(octets);
+        String rafraichissement = Base64.getUrlEncoder().withoutPadding().encodeToString(octets);
+        sessions.put(rafraichissement, new Session(subject, email, Instant.now().plus(DUREE_RAFRAICHISSEMENT)));
+        return new Jetons(jeton(subject, email), rafraichissement);
     }
 
     private String jeton(String subject, String email) {

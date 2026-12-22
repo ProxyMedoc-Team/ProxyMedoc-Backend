@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.multipart.Part;
 import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
@@ -12,6 +13,7 @@ import org.springframework.util.MultiValueMap;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ServerWebExchange;
@@ -68,6 +70,35 @@ public class AuthController {
                 .flatMap(jetons -> decodeur.decode(jetons.accessToken())
                         .flatMap(convertisseur::resoudre)
                         .map(resolu -> reponse("Connexion réussie", jetons, resolu.utilisateur(), null)));
+    }
+
+    /**
+     * IDN-02 : {"refreshToken"} → nouveaux jetons (le jeton de rafraîchissement peut changer : garder
+     * celui de la réponse) et profil. 401 si le jeton est inconnu, expiré ou révoqué.
+     */
+    @PostMapping("/refresh")
+    public Mono<Map<String, Object>> rafraichir(@RequestBody Map<String, Object> corps) {
+        String jeton = texte(corps, "refreshToken");
+        if (jeton.isEmpty()) {
+            return Mono.error(new IllegalArgumentException("Le jeton de rafraîchissement est requis"));
+        }
+        return identite.rafraichir(jeton)
+                .flatMap(jetons -> decodeur.decode(jetons.accessToken())
+                        .flatMap(convertisseur::resoudre)
+                        .map(resolu -> reponse("Session renouvelée", jetons, resolu.utilisateur(), null)));
+    }
+
+    /**
+     * IDN-02 : {"refreshToken"} révoqué auprès du service d'identité. Réussit toujours, même si le
+     * jeton est déjà invalide ; le jeton d'accès (« Authorization », facultatif) expire de lui-même.
+     */
+    @PostMapping("/logout")
+    public Mono<Map<String, Object>> deconnexion(@RequestBody(required = false) Map<String, Object> corps,
+                                                  @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String autorisation) {
+        String acces = autorisation != null && autorisation.regionMatches(true, 0, "Bearer ", 0, 7)
+                ? autorisation.substring(7).trim() : null;
+        return identite.deconnexion(acces, corps == null ? null : texte(corps, "refreshToken"))
+                .thenReturn(Map.<String, Object>of("success", true, "message", "Déconnexion réussie"));
     }
 
     @PostMapping(value = "/register", consumes = MediaType.APPLICATION_JSON_VALUE)
