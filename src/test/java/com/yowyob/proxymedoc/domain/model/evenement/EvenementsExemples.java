@@ -51,6 +51,10 @@ public final class EvenementsExemples {
                 new GardeDemandee(3L, 10L, "Pharmacie du Lac", DEBUT, DEBUT.plusHours(12)),
                 new GardeDecidee(3L, 10L, DEBUT, DEBUT.plusHours(12), true, null),
                 new MessageRecu(42L, 1L, 10L, true),
-                new MessageRecu(42L, 1L, 10L, false));
+                new MessageRecu(42L, 1L, 10L, false),
+                new EffacementDemande(6L),
+                new EffacementRefuse(6L, 1L),
+                new SignalementRecu(9L, 10L),
+                new SignalementTraite(9L, 1L));
     }
 }

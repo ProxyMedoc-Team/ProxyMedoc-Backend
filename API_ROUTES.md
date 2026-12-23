@@ -735,15 +735,9 @@ Détail et règles : section 14 (bloc 5).
 
 ### GET `/api/admin/stats` (admin)
 
-```json
-{
-  "patients": 4,
-  "pharmaciens": 2,
-  "pharmacies": { "total": 5, "enAttente": 1, "validees": 4, "suspendues": 0, "rejetees": 0 },
-  "searches30d": 37,
-  "reservations30d": 9
-}
-```
+Chiffres agrégés et anonymes (ADM-01) : voir la section 16 (seuil d'anonymat, `masques`,
+`plusRecherches30j`). Les clés `patients`, `pharmaciens`, `pharmacies`, `searches30d` et
+`reservations30d` sont conservées, mais un compteur de 1 à 4 vaut désormais `null`.
 
 ---
 
@@ -1309,16 +1303,83 @@ Sans route :
 
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/admin/stats` | Admin | + seuil d'anonymat de 5 | ADM-01 | **à modifier** |
-| GET | `/api/patients/me/export` | Patient | JSON | CNF-01 | nouvelle |
-| POST | `/api/patients/me/effacement` | Patient |  | CNF-02 | nouvelle |
-| GET | `/api/admin/effacements` | Admin |  | CNF-02 | nouvelle |
-| POST | `/api/admin/effacements/{id}/decider` | Admin | { decision, motif } | CNF-02 | nouvelle |
-| GET | `/api/officine/exports/stock.csv` | Titulaire |  | CNF-03 | nouvelle |
-| GET | `/api/officine/exports/recus.csv?du=&au=` | Titulaire |  | CNF-03 | nouvelle |
-| POST | `/api/signalements` | Patient | { pharmacieId, type, offreId?, message } | SIG-01 | nouvelle |
-| GET | `/api/officine/signalements` | Officine |  | SIG-01 | nouvelle |
-| POST | `/api/officine/signalements/{id}/traiter` | Officine | { reponse } | SIG-01 | nouvelle |
+| GET | `/api/admin/stats` | Admin | chiffres agrégés, seuil d'anonymat de 5 | ADM-01 | livrée |
+| GET | `/api/patients/me/export` | Patient | JSON téléchargeable (`Content-Disposition: attachment`) | CNF-01 | livrée |
+| POST | `/api/patients/me/effacement` | Patient | `{ motif? }` ; 409 si une demande est déjà en attente | CNF-02 | livrée |
+| GET | `/api/patients/me/effacements` | Patient | ses demandes et le motif de la décision | CNF-02 | livrée (ajoutée) |
+| GET | `/api/admin/effacements?statut=&page=&taille=` | Admin | page, les plus anciennes d'abord | CNF-02 | livrée |
+| POST | `/api/admin/effacements/{id}/decider` | Admin | `{ decision: ACCEPTER\|REFUSER, motif }` ; 409 si déjà décidée | CNF-02 | livrée |
+| GET | `/api/officine/exports/stock.csv` | Titulaire | CSV de l'officine du contexte actif | CNF-03 | livrée |
+| GET | `/api/officine/exports/recus.csv?du=&au=` | Titulaire | dates `AAAA-MM-JJ`, incluses ; en-tête seul tant que le bloc 4 n'émet pas de reçus | CNF-03 | livrée |
+| POST | `/api/signalements` | Patient | `{ pharmacieId, type: PRIX\|STOCK\|HORAIRES, offreId?, message }` | SIG-01 | livrée |
+| GET | `/api/signalements/me` | Patient | ses signalements et les réponses | SIG-01 | livrée (ajoutée) |
+| GET | `/api/officine/signalements?statut=&page=&taille=` | Officine (titulaire, préparateur) | page, sans l'identité du patient | SIG-01 | livrée |
+| POST | `/api/officine/signalements/{id}/traiter` | Officine (titulaire, préparateur) | `{ reponse }` ; 404 autre officine, 409 déjà traité | SIG-01 | livrée |
+
+### Règles livrées
+
+- **ADM-01, seuil d'anonymat** : tout compteur de 1 à 4 vaut `null` et son nom figure dans
+  `masques` (ex. `"pharmacies.validees"`) ; 0 reste affiché. Les sous-tableaux par statut suivent la
+  même règle. `plusRecherches30j` : les 10 termes (sans accents ni majuscules) cherchés par **au
+  moins 5 comptes différents** sur 30 jours ; les visiteurs non connectés ne comptent pas, faute de
+  savoir combien de personnes ils sont.
+
+  ```json
+  {
+    "patients": 120, "pharmaciens": 14, "medecins": null,
+    "pharmacies": { "total": 18, "enAttente": null, "validees": 15, "suspendues": null, "rejetees": 0 },
+    "searches30d": 1840, "reservations30d": 96,
+    "ordonnances": { "EMISE": 40, "ANNULEE": null, "EXPIREE": 6, "REMPLACEE": null },
+    "ordonnancesPapier": { "EN_ATTENTE": 7, "VALIDEE": 22 },
+    "reservations": { "EN_ATTENTE": 9, "VALIDE": 31, "RETIREE": 50 },
+    "plusRecherches30j": [ { "terme": "paracetamol", "personnes": 64, "recherches": 210 } ],
+    "seuilAnonymat": 5,
+    "masques": ["medecins", "pharmacies.enAttente", "pharmacies.suspendues", "ordonnances.ANNULEE", "ordonnances.REMPLACEE"]
+  }
+  ```
+
+  Les brouillons d'ordonnance ne sont pas comptés. **À prévenir côté frontend** : un compteur peut
+  désormais valoir `null` (afficher « < 5 »).
+- **CNF-01, export** : `{ format: 1, genereLe, profil, ordonnances[], ordonnancesPapier[],
+  reservations[] (avec leurs messages), alertes[], signalements[], demandesEffacement[],
+  notifications[], recus[] }`. Les données sont relues par les cas d'usage des autres blocs avec le
+  patient comme acteur : il ne reçoit que ce qu'il voit déjà (pas les brouillons des médecins, pas le
+  fichier d'une ordonnance papier, à télécharger par sa route). `recus` est vide tant que le bloc 4
+  n'émet pas de reçus.
+- **CNF-02, effacement** : décision motivée (motif obligatoire, 1 000 caractères au plus). Refusée :
+  le patient reçoit une notification neutre et lit le motif dans `GET /api/patients/me/effacements`.
+  Acceptée, en **une seule transaction** :
+  - compte anonymisé : nom « Patient supprimé », prénom, téléphone et date de naissance effacés,
+    email remplacé par `efface-{id}@anonyme.invalid`, contexte actif effacé ;
+  - supprimés : alertes de disponibilité, notifications ;
+  - détachées du compte : recherches (gardées pour les statistiques anonymes) ;
+  - texte remplacé : messages écrits par le patient, signalements ;
+  - **conservés** (traçabilité pharmaceutique) : ordonnances électroniques et papier, partages,
+    réservations et, plus tard, reçus. Ils restent rattachés au compte anonymisé.
+
+  Le compte garde son lien au compte Yowyob : il ne peut ni se réinscrire avec un profil neuf ni
+  agir (plus aucun rôle ; toute route, `/api/auth/me` compris, répond 403 « Ce compte a été
+  supprimé… »). **Le compte Yowyob lui-même n'est pas supprimé** : l'API du Kernel ne le permet pas
+  encore ; à ajouter quand elle le permettra. Aucune notification n'est envoyée à l'acceptation, le
+  compte ne pouvant plus se connecter.
+- **CNF-03, exports CSV** : séparateur `;`, UTF-8 avec BOM (Excel), fin de ligne CRLF. Une cellule
+  commençant par `= + - @` est préfixée d'une apostrophe (injection de formule). Toujours l'officine
+  du contexte actif : aucun paramètre ne permet d'en viser une autre, aucun export global. Le
+  préparateur n'exporte pas (403).
+  - `stock.csv` : `medicamentId;denomination;dosage;forme;physique;bloque;disponible;seuilAlerte;prixXaf;publiee;delivrable;active;majLe`.
+  - `recus.csv` : `numero;emisLe;reservationId;produit;quantite;prixUnitaireXaf;montantXaf`, sans
+    l'identité du patient. Les reçus viennent de `RecusPort` : le bloc 4 en fournit l'implémentation
+    (et supprime `adapter/out/recus/RecusEnAttenteAdapter`) sans toucher au bloc 7.
+- **SIG-01, signalements** : l'officine doit être validée et l'offre éventuelle (`offreId` = id
+  public de l'offre, c'est-à-dire du médicament de son catalogue) lui appartenir, sinon 404. Message
+  et réponse : 1 000 caractères au plus. L'officine ne reçoit **jamais** l'identité du patient (ni
+  dans la liste, ni dans la notification). Notifications neutres de type `SIGNALEMENT` : à
+  l'officine pour un nouveau signalement, au patient quand l'officine a répondu. Deux réponses
+  simultanées : une seule est enregistrée (409 pour l'autre).
+- **Nouvelles notifications** : `EffacementDemande` (admins, `ADMIN`), `EffacementRefuse` (patient,
+  `COMPTE`), `SignalementRecu` (officine) et `SignalementTraite` (patient), de type `SIGNALEMENT`.
+- Collection Postman : `docs/postman/bloc7-administration.postman_collection.json` ; scénario
+  complet : `node scripts/e2e-bloc7.mjs`.
 
 ## 17. Routes actuelles qui seront remplacées
 

@@ -101,6 +101,8 @@ public class SecurityConfiguration {
                         .pathMatchers(HttpMethod.POST, "/api/officine/horaires/**", "/api/officine/gardes",
                                 "/api/officine/gardes/**").hasRole(TITULAIRE)
                         .pathMatchers(HttpMethod.DELETE, "/api/officine/horaires/**").hasRole(TITULAIRE)
+                        // --- Bloc 7 : exports CSV de l'officine (CNF-03), titulaire seulement ---
+                        .pathMatchers("/api/officine/exports/**").hasRole(TITULAIRE)
                         .pathMatchers("/api/officine", "/api/officine/**").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.GET, "/api/recherche").permitAll()
                         // --- Parcours patient ---
@@ -122,6 +124,9 @@ public class SecurityConfiguration {
                         .hasAnyRole(PATIENT, MEDECIN, TITULAIRE)
                         // --- Comptes (bloc 1) : profil patient, habilitations des professionnels ---
                         .pathMatchers("/api/patients/me").hasRole(PATIENT)
+                        // --- Bloc 7 : export et effacement des données (CNF-01, CNF-02), signalements (SIG-01) ---
+                        .pathMatchers("/api/patients/me/**").hasRole(PATIENT)
+                        .pathMatchers("/api/signalements", "/api/signalements/**").hasRole(PATIENT)
                         // --- Bloc 5 : alertes « de nouveau disponible » (NOT-04) ---
                         .pathMatchers("/api/alertes", "/api/alertes/**").hasRole(PATIENT)
                         .pathMatchers(HttpMethod.POST, "/api/habilitations").hasAnyRole(MEDECIN, TITULAIRE)
