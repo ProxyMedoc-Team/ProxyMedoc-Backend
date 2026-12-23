@@ -7,5 +7,7 @@ public enum TypeNotification {
     ADMIN,
     ORDONNANCE,
     /** Changement de statut du compte pharmacie (validation, suspension...). */
-    COMPTE
+    COMPTE,
+    /** Nouveau message patient–officine sur une réservation (MSG-01). */
+    MESSAGE
 }

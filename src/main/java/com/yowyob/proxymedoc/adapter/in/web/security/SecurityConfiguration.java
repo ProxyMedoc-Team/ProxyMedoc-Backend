@@ -122,6 +122,8 @@ public class SecurityConfiguration {
                         .hasAnyRole(PATIENT, MEDECIN, TITULAIRE)
                         // --- Comptes (bloc 1) : profil patient, habilitations des professionnels ---
                         .pathMatchers("/api/patients/me").hasRole(PATIENT)
+                        // --- Bloc 5 : alertes « de nouveau disponible » (NOT-04) ---
+                        .pathMatchers("/api/alertes", "/api/alertes/**").hasRole(PATIENT)
                         .pathMatchers(HttpMethod.POST, "/api/habilitations").hasAnyRole(MEDECIN, TITULAIRE)
                         // --- Administration ---
                         .pathMatchers("/api/admin/**").hasRole(ADMIN)

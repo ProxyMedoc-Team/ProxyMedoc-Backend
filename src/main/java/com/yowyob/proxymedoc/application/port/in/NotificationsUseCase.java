@@ -1,19 +1,25 @@
 package com.yowyob.proxymedoc.application.port.in;
 
-import com.yowyob.proxymedoc.domain.model.Notification;
-import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.application.port.out.BoiteReceptionPort.Lecteur;
+import com.yowyob.proxymedoc.domain.model.NotificationRecue;
+import com.yowyob.proxymedoc.domain.model.Pagination;
+import com.yowyob.proxymedoc.domain.model.SignalNotification;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/** Notifications de l'utilisateur connecté (cloche). */
+/** Boîte de réception (NOT-02) et temps réel (NOT-03) de l'utilisateur connecté. */
 public interface NotificationsUseCase {
 
-    Flux<Notification> mesNotifications(Utilisateur user);
+    /** Les plus récentes d'abord ; seulement les non lues si demandé. */
+    Mono<Page<NotificationRecue>> mesNotifications(Lecteur lecteur, boolean nonLuesSeulement, Pagination pagination);
 
-    Mono<Long> nombreNonLues(Utilisateur user);
+    Mono<Long> nombreNonLues(Lecteur lecteur);
 
-    /** false si la notification n'existe pas ou n'appartient pas à l'utilisateur. */
-    Mono<Boolean> marquerLue(Long id, Utilisateur user);
+    /** {@code true} aussi si elle était déjà lue ; {@code false} si elle n'existe pas ou appartient à un autre compte. */
+    Mono<Boolean> marquerLue(Lecteur lecteur, String id);
 
-    Mono<Long> marquerToutesLues(Utilisateur user);
+    Mono<Long> marquerToutesLues(Lecteur lecteur);
+
+    /** Signaux « nouvelle notification » de ce compte, tant que la connexion reste ouverte. */
+    Flux<SignalNotification> flux(Lecteur lecteur);
 }

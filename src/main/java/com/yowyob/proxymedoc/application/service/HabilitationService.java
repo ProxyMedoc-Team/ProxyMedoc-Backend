@@ -2,7 +2,6 @@ package com.yowyob.proxymedoc.application.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
@@ -12,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.HabilitationsUseCase;
 import com.yowyob.proxymedoc.application.port.in.Page;
 import com.yowyob.proxymedoc.application.port.out.HabilitationPort;
@@ -28,8 +28,9 @@ import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.StatutHabilitation;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
 import com.yowyob.proxymedoc.domain.model.TypeHabilitation;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.HabilitationDecidee;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.HabilitationDemandee;
 import com.yowyob.proxymedoc.domain.service.CalculOuverture;
 
 /**
@@ -41,19 +42,18 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
 
     /** Pièces stockées hors de la zone publique (/uploads/habilitations est interdit au public). */
     static final String ZONE = "habilitations";
-    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private final HabilitationRepositoryPort habilitations;
     private final UtilisateurRepositoryPort utilisateurs;
     private final StockageFichiersPort fichiers;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
 
     public HabilitationService(HabilitationRepositoryPort habilitations, UtilisateurRepositoryPort utilisateurs,
-                               StockageFichiersPort fichiers, Notificateur notificateur) {
+                               StockageFichiersPort fichiers, EvenementsPort evenements) {
         this.habilitations = habilitations;
         this.utilisateurs = utilisateurs;
         this.fichiers = fichiers;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
     }
 
     private static LocalDateTime maintenant() {
@@ -114,9 +114,8 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
                         .collectList())
                 .flatMap(references -> habilitations.save(
                         Habilitation.demander(demandeur, type, numero, references, instant)))
-                .flatMap(h -> notificateur.notifierAdmins(TypeNotification.COMPTE,
-                                "Nouvelle demande d'habilitation " + libelle(h.getType()) + " de "
-                                        + demandeur.nomAffiche() + " (n° " + h.getNumero() + ") à examiner.")
+                .flatMap(h -> evenements.publier(new HabilitationDemandee(h.getId(), h.getType(),
+                                demandeur.nomAffiche(), h.getNumero()))
                         .thenReturn(h));
     }
 
@@ -142,8 +141,7 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
                     h.verifierValidable(dateExpiration, instant.toLocalDate());
                     return changer(h, StatutHabilitation.VALIDEE, null, dateExpiration, admin, instant);
                 })
-                .flatMap(h -> notifier(h, "Votre habilitation " + libelle(h.getType()) + " est validée jusqu'au "
-                        + DATE.format(h.getDateExpiration()) + "."));
+                .flatMap(h -> notifier(h, false, null));
     }
 
     @Override
@@ -155,8 +153,7 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
                     h.verifierRejetable(instant.toLocalDate());
                     return changer(h, StatutHabilitation.REJETEE, m, null, admin, instant);
                 })
-                .flatMap(h -> notifier(h, "Votre demande d'habilitation " + libelle(h.getType())
-                        + " est refusée : " + m + ". Vous pouvez déposer une nouvelle demande.")));
+                .flatMap(h -> notifier(h, false, m)));
     }
 
     @Override
@@ -168,10 +165,7 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
                     h.verifierSuspendable(instant.toLocalDate());
                     return changer(h, StatutHabilitation.SUSPENDUE, m, null, admin, instant);
                 })
-                .flatMap(h -> notifier(h, "Votre habilitation " + libelle(h.getType()) + " est suspendue : " + m
-                        + (h.getType() == TypeHabilitation.MEDECIN
-                                ? ". Vous ne pouvez plus émettre d'ordonnance."
-                                : ". Vous ne pouvez plus délivrer."))));
+                .flatMap(h -> notifier(h, false, m)));
     }
 
     @Override
@@ -183,8 +177,7 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
                     h.verifierReactivable(instant.toLocalDate());
                     return changer(h, StatutHabilitation.VALIDEE, null, null, admin, instant);
                 })
-                .flatMap(h -> notifier(h, "Votre habilitation " + libelle(h.getType()) + " est réactivée jusqu'au "
-                        + DATE.format(h.getDateExpiration()) + "."));
+                .flatMap(h -> notifier(h, true, null));
     }
 
     @Override
@@ -223,8 +216,10 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
                                 "Cette habilitation vient d'être traitée par un autre administrateur : rechargez la page")));
     }
 
-    private Mono<HabilitationDetaillee> notifier(Habilitation h, String message) {
-        return notificateur.notifier(h.getUtilisateurId(), TypeNotification.COMPTE, message)
+    /** NOT-01 : l'intéressé est prévenu de la décision (texte dans MessagesNeutres). */
+    private Mono<HabilitationDetaillee> notifier(Habilitation h, boolean reactivation, String motif) {
+        return evenements.publier(new HabilitationDecidee(h.getId(), h.getUtilisateurId(), h.getType(), h.getStatut(),
+                        reactivation, motif, h.getDateExpiration()))
                 .then(detailler(List.of(h)).map(List::getFirst));
     }
 
@@ -233,9 +228,5 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
         return utilisateurs.findAllById(ids).collectMap(Utilisateur::getId, Function.identity())
                 .map(parId -> liste.stream().map(h -> new HabilitationDetaillee(h, parId.get(h.getUtilisateurId())))
                         .collect(Collectors.toList()));
-    }
-
-    private static String libelle(TypeHabilitation type) {
-        return type == TypeHabilitation.MEDECIN ? "de médecin prescripteur" : "de pharmacien titulaire";
     }
 }

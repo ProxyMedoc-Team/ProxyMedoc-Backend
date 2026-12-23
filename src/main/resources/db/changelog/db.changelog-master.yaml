@@ -13,3 +13,5 @@ databaseChangeLog:
       file: db/changelog/006-bloc1-comptes.sql
   - include:
       file: db/changelog/007-bloc1-personnel.sql
+  - include:
+      file: db/changelog/008-bloc5-notifications.sql

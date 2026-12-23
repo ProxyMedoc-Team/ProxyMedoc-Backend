@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,9 +44,10 @@ class OrdonnanceServiceTest {
         ordonnances = mock(OrdonnanceRepositoryPort.class);
         PharmacieRepositoryPort pharmacies = mock(PharmacieRepositoryPort.class);
         fichiers = mock(StockageFichiersPort.class);
-        Notificateur notificateur = mock(Notificateur.class);
+        EvenementsPort evenements = mock(EvenementsPort.class);
+        when(evenements.publier(any())).thenReturn(Mono.empty());
         transcriptions = mock(PrescriptionRepositoryPort.class);
-        service = new OrdonnanceService(ordonnances, pharmacies, mock(UtilisateurRepositoryPort.class), fichiers, notificateur,
+        service = new OrdonnanceService(ordonnances, pharmacies, mock(UtilisateurRepositoryPort.class), fichiers, evenements,
                 transcriptions);
         when(transcriptions.findByOrdonnancePapierId(anyLong())).thenReturn(Mono.empty());
         when(transcriptions.findByOrdonnancePapierIds(any())).thenReturn(Flux.empty());
@@ -57,7 +59,6 @@ class OrdonnanceServiceTest {
             o.setId(8L);
             return Mono.just(o);
         });
-        when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
     }
 
     @Test

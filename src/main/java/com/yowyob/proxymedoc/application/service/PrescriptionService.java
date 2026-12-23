@@ -42,8 +42,11 @@ import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Prescription;
 import com.yowyob.proxymedoc.domain.model.PrescriptionCloturee;
 import com.yowyob.proxymedoc.domain.model.Role;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.OrdonnanceDelivree;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.OrdonnanceEmise;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.OrdonnancePartagee;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.PartageRevoque;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -70,14 +73,13 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     private final ReferentielPort referentiel;
     private final HabilitationPort habilitations;
     private final EvenementsPort evenements;
-    private final Notificateur notificateur;
     private final TransactionalOperator transaction;
 
     public PrescriptionService(PrescriptionRepositoryPort prescriptions, OrdonnanceRepositoryPort ordonnancesPapier,
                                PartageRepositoryPort partages,
                                EngagementRepositoryPort engagements, UtilisateurRepositoryPort utilisateurs,
                                PharmacieRepositoryPort pharmacies, ReferentielPort referentiel,
-                               HabilitationPort habilitations, EvenementsPort evenements, Notificateur notificateur,
+                               HabilitationPort habilitations, EvenementsPort evenements,
                                TransactionalOperator transaction) {
         this.prescriptions = prescriptions;
         this.ordonnancesPapier = ordonnancesPapier;
@@ -88,7 +90,6 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
         this.referentiel = referentiel;
         this.habilitations = habilitations;
         this.evenements = evenements;
-        this.notificateur = notificateur;
         this.transaction = transaction;
     }
 
@@ -180,8 +181,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                             });
                 })
                 .flatMap(prescriptions::save)
-                .flatMap(saved -> notificateur.notifier(saved.getPatientId(), TypeNotification.ORDONNANCE,
-                                "Une ordonnance (" + saved.getCode() + ") a été émise pour vous.")
+                .flatMap(saved -> evenements.publier(new OrdonnanceEmise(saved.getCode(), saved.getPatientId(), false))
                         .thenReturn(saved))
                 .flatMap(this::detailler);
     }
@@ -239,7 +239,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                     });
                 })
                 .flatMap(prescriptions::save)
-                .flatMap(saved -> cloturer(saved, "a été annulée par le prescripteur").thenReturn(saved))
+                .flatMap(saved -> cloturer(saved).thenReturn(saved))
                 .flatMap(this::detailler);
     }
 
@@ -263,7 +263,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                         return prescriptions.save(nouvelle)
                                 .flatMap(saved -> prescriptions.remplacerLignes(saved.getId(), copies).then()
                                         .then(prescriptions.save(ancienne))
-                                        .flatMap(remplacee -> cloturer(remplacee, "a été corrigée par le prescripteur"))
+                                        .flatMap(remplacee -> cloturer(remplacee))
                                         .thenReturn(saved));
                     });
                 })
@@ -311,8 +311,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                 .flatMap(saved -> prescriptions.remplacerLignes(saved.getId(), lignes).then()
                         // La transcription est d'emblée transmise à l'officine qui l'a saisie (PAR-01).
                         .then(partages.save(Partage.ouvrir(saved.getId(), papier.getPharmacieId(), LocalDateTime.now())))
-                        .then(notificateur.notifier(saved.getPatientId(), TypeNotification.ORDONNANCE,
-                                "Votre ordonnance papier a été transcrite par l'officine (" + saved.getCode() + ")."))
+                        .then(evenements.publier(new OrdonnanceEmise(saved.getCode(), saved.getPatientId(), true)))
                         .thenReturn(saved));
     }
 
@@ -320,15 +319,11 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
      * Fin de vie d'une ordonnance émise (annulation ou expiration) : le partage actif prend fin
      * (PAR-03), le bloc Réservation est prévenu par événement, et les intéressés par notification.
      */
-    private Mono<Void> cloturer(Prescription p, String quoi) {
+    private Mono<Void> cloturer(Prescription p) {
         return terminerPartage(p.getId())
+                // Le bloc 5 prévient le patient et l'ancienne officine (MessagesNeutres).
                 .flatMap(pharmacieId -> evenements.publier(new PrescriptionCloturee(p.getId(), p.getStatut(),
-                                pharmacieId.orElse(null)))
-                        .then(notificateur.notifier(p.getPatientId(), TypeNotification.ORDONNANCE,
-                                "Votre ordonnance " + p.getCode() + " " + quoi + "."))
-                        .then(pharmacieId.map(ph -> notificateur.notifierPharmacie(ph, TypeNotification.ORDONNANCE,
-                                "L'ordonnance " + p.getCode() + " " + quoi + " : elle ne peut plus être servie."))
-                                .orElse(Mono.empty())));
+                        pharmacieId.orElse(null), p.getCode(), p.getPatientId())));
     }
 
     /** Termine le partage actif s'il existe ; renvoie l'officine concernée. */
@@ -353,7 +348,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
         return prescriptions.findEmisesExpireesAvant(aujourdHui)
                 .filter(p -> p.expirerSiDepassee(aujourdHui))
                 .concatMap(p -> prescriptions.save(p)
-                        .flatMap(saved -> cloturer(saved, "a expiré").thenReturn(saved))
+                        .flatMap(saved -> cloturer(saved).thenReturn(saved))
                         .as(transaction::transactional)
                         .onErrorResume(e -> {
                             LOGGER.warn("Expiration de l'ordonnance {} reportée : {}", p.getId(), e.getMessage());
@@ -411,9 +406,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                             actif.revoquer(LocalDateTime.now());
                             return partages.save(actif);
                         })
-                        .flatMap(saved -> notificateur.notifierPharmacie(saved.getPharmacieId(),
-                                TypeNotification.ORDONNANCE,
-                                "L'ordonnance " + p.getCode() + " ne vous est plus transmise.")));
+                        .flatMap(saved -> evenements.publier(new PartageRevoque(p.getCode(), saved.getPharmacieId()))));
     }
 
     private Mono<Prescription> ouvrirPartage(Prescription p, Long pharmacieId) {
@@ -424,8 +417,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                 .filter(Pharmacie::estValidee)
                 .switchIfEmpty(Mono.error(new IllegalArgumentException("Pharmacie introuvable")))
                 .flatMap(ph -> partages.save(Partage.ouvrir(p.getId(), pharmacieId, LocalDateTime.now())))
-                .flatMap(saved -> notificateur.notifierPharmacie(pharmacieId, TypeNotification.ORDONNANCE,
-                        "Une ordonnance (" + p.getCode() + ") vous a été transmise."))
+                .flatMap(saved -> evenements.publier(new OrdonnancePartagee(p.getCode(), pharmacieId)))
                 .thenReturn(p);
     }
 
@@ -471,8 +463,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                 .flatMap(p -> terminerPartage(prescriptionId)
                         // Une ordonnance numérisée n'a pas de prescripteur à prévenir.
                         .then(p.getMedecinId() == null ? Mono.<Void>empty()
-                                : notificateur.notifier(p.getMedecinId(), TypeNotification.ORDONNANCE,
-                                        "L'ordonnance " + p.getCode() + " a été entièrement délivrée.")));
+                                : evenements.publier(new OrdonnanceDelivree(p.getCode(), p.getMedecinId()))));
     }
 
     /** Ligne d'une ordonnance active et partagée avec cette officine. */
