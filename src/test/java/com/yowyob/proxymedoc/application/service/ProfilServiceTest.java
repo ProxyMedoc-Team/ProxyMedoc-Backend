@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
+import static org.mockito.ArgumentMatchers.argThat;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import reactor.core.publisher.Flux;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
@@ -35,21 +37,22 @@ class ProfilServiceTest {
 
     private UtilisateurRepositoryPort utilisateurs;
     private PharmacieRepositoryPort pharmacies;
-    private Notificateur notificateur;
+    private EvenementsPort evenements;
     private ProfilService service;
 
     @BeforeEach
     void setUp() {
         utilisateurs = mock(UtilisateurRepositoryPort.class);
         pharmacies = mock(PharmacieRepositoryPort.class);
-        notificateur = mock(Notificateur.class);
+        evenements = mock(EvenementsPort.class);
+        when(evenements.publier(any())).thenReturn(Mono.empty());
         OrganisationKernelPort organisations = mock(OrganisationKernelPort.class);
         when(organisations.creer(any(), any())).thenReturn(Mono.empty());
         StockageFichiersPort fichiers = mock(StockageFichiersPort.class);
         when(fichiers.stocker(any(), any(), any(), any())).thenReturn(Mono.just("/uploads/pharmacies/documents/x.pdf"));
         when(pharmacies.parDemandeur(any())).thenReturn(Flux.empty());
         service = new ProfilService(utilisateurs, pharmacies, fichiers, organisations,
-                notificateur, List.of("Admin@ProxyMedoc.cm"),
+                evenements, List.of("Admin@ProxyMedoc.cm"),
                 new ResolutionContexte(org.mockito.Mockito.mock(com.yowyob.proxymedoc.application.port.out.MembreOfficineRepositoryPort.class)));
         when(utilisateurs.findByKernelSubject(any())).thenReturn(Mono.empty());
         when(utilisateurs.findByEmail(any())).thenReturn(Mono.empty());
@@ -63,7 +66,6 @@ class ProfilServiceTest {
             if (p.getId() == null) p.setId(10L);
             return Mono.just(p);
         });
-        when(notificateur.notifierAdmins(any(), any())).thenReturn(Mono.empty());
     }
 
     private static DemandeInscription demande(String role, Double lat, Double lon) {
@@ -90,7 +92,7 @@ class ProfilServiceTest {
         assertThat(cree.utilisateur().getPharmacieId()).isEqualTo(10L);
         assertThat(cree.pharmacie().getStatut()).isEqualTo(StatutPharmacie.EN_ATTENTE);
         assertThat(cree.pharmacie().getAdresse()).isEqualTo("12 rue Bastos, Bastos, Yaoundé");
-        verify(notificateur).notifierAdmins(eq(TypeNotification.COMPTE), contains("Nouvelle pharmacie à valider : « Pharmacie Bastos » (Yaoundé)"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.admins(), TypeNotification.COMPTE, "Nouvelle demande d'ouverture d'officine : « Pharmacie Bastos » (Yaoundé)")));
     }
 
     @Test
@@ -172,7 +174,7 @@ class ProfilServiceTest {
         assertThat(p.getAgrementMinsante()).isNotNull();
         // Le demandeur ne devient titulaire qu'à la validation : son profil n'est pas touché ici.
         verify(utilisateurs, never()).save(any());
-        verify(notificateur).notifierAdmins(eq(TypeNotification.COMPTE), contains("demande d'ouverture d'officine : « Pharmacie du Lac »"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.admins(), TypeNotification.COMPTE, "demande d'ouverture d'officine : « Pharmacie du Lac »")));
     }
 
     @Test

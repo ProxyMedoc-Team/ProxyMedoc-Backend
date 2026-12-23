@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.function.Function;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.PersonnelUseCase;
 import com.yowyob.proxymedoc.application.port.out.MembreOfficineRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
@@ -18,8 +19,10 @@ import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.RoleOfficine;
 import com.yowyob.proxymedoc.domain.model.StatutMembre;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.PersonnelInvite;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.PersonnelRejoint;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.PersonnelRetire;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -38,14 +41,14 @@ public class PersonnelService implements PersonnelUseCase {
     private final MembreOfficineRepositoryPort membres;
     private final UtilisateurRepositoryPort utilisateurs;
     private final PharmacieRepositoryPort pharmacies;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
 
     public PersonnelService(MembreOfficineRepositoryPort membres, UtilisateurRepositoryPort utilisateurs,
-                            PharmacieRepositoryPort pharmacies, Notificateur notificateur) {
+                            PharmacieRepositoryPort pharmacies, EvenementsPort evenements) {
         this.membres = membres;
         this.utilisateurs = utilisateurs;
         this.pharmacies = pharmacies;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
     }
 
     @Override
@@ -97,9 +100,8 @@ public class PersonnelService implements PersonnelUseCase {
                                 .flatMap(saved -> pharmacies.findById(pharmacieId)
                                         .map(Pharmacie::getNom).defaultIfEmpty("une officine")
                                         .flatMap(nom -> compte
-                                                .map(c -> notificateur.notifier(c.getId(), TypeNotification.COMPTE,
-                                                        "Vous êtes invité à rejoindre " + nom + " comme " + libelle(saved.getRole())
-                                                                + ". Acceptez l'invitation depuis votre compte."))
+                                                .map(c -> evenements.publier(new PersonnelInvite(c.getId(), pharmacieId,
+                                                        nom, saved.getRole())))
                                                 .orElse(Mono.empty()))
                                         .thenReturn(new Membre(saved.getId(), saved, compte.orElse(null),
                                                 saved.getRole(), saved.getStatut(), false)));
@@ -129,8 +131,8 @@ public class PersonnelService implements PersonnelUseCase {
                                     .flatMap(ok -> ok ? Mono.just(m) : Mono.<MembreOfficine>error(dejaTraitee()))
                                     .flatMap(x -> nouveau == StatutMembre.RETIRE
                                             ? pharmacies.findById(pharmacieId).map(Pharmacie::getNom).defaultIfEmpty("l'officine")
-                                                    .flatMap(nom -> notificateur.notifier(m.getUtilisateurId(), TypeNotification.COMPTE,
-                                                            "Vous ne faites plus partie du personnel de " + nom))
+                                                    .flatMap(nom -> evenements.publier(new PersonnelRetire(m.getUtilisateurId(),
+                                                            pharmacieId, nom)))
                                             : Mono.empty());
                         }))
                 .then();
@@ -153,8 +155,8 @@ public class PersonnelService implements PersonnelUseCase {
             LocalDateTime maintenant = LocalDateTime.now();
             return membres.changerStatut(m.getId(), StatutMembre.INVITE, StatutMembre.ACTIF, compte.getId(), null, maintenant)
                     .flatMap(ok -> ok ? membres.findById(m.getId()) : Mono.error(dejaTraitee()))
-                    .flatMap(actif -> notificateur.notifierPharmacie(actif.getPharmacieId(), TypeNotification.COMPTE,
-                                    compte.nomAffiche() + " a rejoint le personnel comme " + libelle(actif.getRole()))
+                    .flatMap(actif -> evenements.publier(new PersonnelRejoint(actif.getPharmacieId(),
+                                    compte.nomAffiche(), actif.getRole()))
                             .then(avecNom(actif)));
         });
     }
@@ -190,7 +192,4 @@ public class PersonnelService implements PersonnelUseCase {
         return new TransitionInterditeException("Cette invitation vient d'être traitée");
     }
 
-    private static String libelle(RoleOfficine role) {
-        return role == RoleOfficine.TITULAIRE ? "pharmacien titulaire" : "préparateur";
-    }
 }

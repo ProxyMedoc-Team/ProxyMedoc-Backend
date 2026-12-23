@@ -1,6 +1,7 @@
 package com.yowyob.proxymedoc.application.service;
 
 import org.springframework.stereotype.Component;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.out.MouvementStockRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort.EtatMouvement;
@@ -8,13 +9,15 @@ import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.domain.model.Stock;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.StockAlerte;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.StockRevenu;
 import reactor.core.publisher.Mono;
 
 /**
  * STK-02 / STK-03 : le seul chemin qui modifie le stock physique. Applique le mouvement en base
- * (écriture conditionnelle sous verrou), l'historise, puis prévient l'officine si le disponible
- * vient de passer sous le seuil ou à zéro. À appeler dans une transaction.
+ * (écriture conditionnelle sous verrou), l'historise, puis publie (NOT-01) {@code StockAlerte} si
+ * le disponible vient de passer sous le seuil ou à zéro, et {@code StockRevenu} s'il repasse de zéro
+ * à au moins un (alertes « de nouveau disponible », NOT-04). À appeler dans une transaction.
  */
 @Component
 public class GestionStock {
@@ -27,12 +30,12 @@ public class GestionStock {
 
     private final StockRepositoryPort stocks;
     private final MouvementStockRepositoryPort mouvements;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
 
-    public GestionStock(StockRepositoryPort stocks, MouvementStockRepositoryPort mouvements, Notificateur notificateur) {
+    public GestionStock(StockRepositoryPort stocks, MouvementStockRepositoryPort mouvements, EvenementsPort evenements) {
         this.stocks = stocks;
         this.mouvements = mouvements;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
     }
 
     public Mono<Applique> appliquer(Stock stock, Medicament medicament, MouvementStock.Demande demande, Long auteurId) {
@@ -45,10 +48,13 @@ public class GestionStock {
                         .flatMap(m -> stocks.findById(stock.getId())
                                 .flatMap(relu -> {
                                     String alerte = alerte(relu, etat);
-                                    Mono<Void> envoi = alerte == null ? Mono.empty()
-                                            : notificateur.notifierPharmacie(relu.getPharmacieId(),
-                                                    TypeNotification.RUPTURE_STOCK, message(alerte, medicament, etat));
-                                    return envoi.thenReturn(new Applique(m, relu, alerte));
+                                    Mono<Void> seuil = alerte == null ? Mono.empty()
+                                            : evenements.publier(new StockAlerte(relu.getPharmacieId(), relu.getId(),
+                                                    ALERTE_RUPTURE.equals(alerte), etat.disponibleApres(), etat.seuil()));
+                                    Mono<Void> retour = !revenu(relu, etat) ? Mono.empty()
+                                            : evenements.publier(new StockRevenu(relu.getPharmacieId(), relu.getId(),
+                                                    relu.getMedicamentId()));
+                                    return seuil.then(retour).thenReturn(new Applique(m, relu, alerte));
                                 })));
     }
 
@@ -66,10 +72,9 @@ public class GestionStock {
         return null;
     }
 
-    private static String message(String alerte, Medicament medicament, EtatMouvement etat) {
-        String nom = medicament != null && medicament.getDenomination() != null ? medicament.getDenomination() : "un produit";
-        return ALERTE_RUPTURE.equals(alerte)
-                ? "Rupture de stock : " + nom + " n'est plus disponible"
-                : "Stock bas : " + nom + " (" + etat.disponibleApres() + " disponible(s), seuil " + etat.seuil() + ")";
+    /** NOT-04 : le produit redevient disponible pour le public (offre active, publiée, délivrable). */
+    static boolean revenu(Stock stock, EtatMouvement etat) {
+        return stock.estActive() && stock.estPubliee() && stock.estDelivrable()
+                && etat.disponibleAvant() == 0 && etat.disponibleApres() > 0;
     }
 }

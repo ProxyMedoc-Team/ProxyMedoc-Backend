@@ -698,25 +698,36 @@ la réponse en `blob()` puis l'ouvrir avec `URL.createObjectURL`.
 
 ## 6. Notifications `/api/notifications`
 
+Détail et règles : section 14 (bloc 5).
+
 | Méthode | Route | Accès | Rôle |
 |---|---|---|---|
-| GET | `/api/notifications/me` | Connecté | Mes notifications, les plus récentes d'abord |
+| GET | `/api/notifications/me?nonLues=&page=&taille=` | Connecté | Page de notifications, les plus récentes d'abord |
 | GET | `/api/notifications/me/non-lues` | Connecté | Nombre de non lues : `{ "count": 3 }` |
-| PATCH | `/api/notifications/{id}/lue` | Connecté | Marquer une notification lue : `{ "success": true }` |
+| PATCH | `/api/notifications/{id}/lue` | Connecté | Marquer lue : `{ "success": true }` (aussi si déjà lue ; 404 si elle n'est pas à vous) |
 | PATCH | `/api/notifications/me/lues` | Connecté | Tout marquer lu : `{ "success": true, "count": 3 }` |
+| GET | `/api/notifications/flux` | Connecté | Temps réel (SSE) |
 
 ```json
 {
-  "id": 12,
-  "message": "Votre réservation de Paracétamol a été validée.",
-  "type": "RESERVATION",
-  "dateEnvoi": "2026-12-11T22:14:03",
-  "estLue": false,
-  "destinataireId": 1
+  "contenu": [
+    {
+      "id": 12,
+      "message": "Votre réservation n°42 est acceptée (à retirer avant le 15/01/2027).",
+      "type": "RESERVATION",
+      "dateEnvoi": "2026-12-11T22:14:03",
+      "estLue": false
+    }
+  ],
+  "page": 0, "taille": 20, "total": 1, "pages": 1
 }
 ```
 
-`type` : `RESERVATION`, `ORDONNANCE`, `RUPTURE_STOCK`, `DISPONIBILITE`, `COMPTE`, `ADMIN`.
+`type` : `RESERVATION`, `ORDONNANCE`, `RUPTURE_STOCK`, `DISPONIBILITE`, `COMPTE`, `ADMIN`, `MESSAGE`.
+`id` est un nombre en mode local, une chaîne si les notifications passent par le Kernel.
+
+> **Changement** : `GET /me` renvoie désormais une page (`contenu[]`) au lieu d'un tableau, et le
+> champ `destinataireId` disparaît (c'est toujours l'utilisateur connecté).
 
 ---
 
@@ -1232,19 +1243,47 @@ Sans route :
 
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/notifications/me?nonLues=&page=` | Connecté | + pagination et filtre | NOT-02 | **à modifier** |
-| GET | `/api/notifications/me/non-lues` | Connecté | { count } | NOT-02 | existe |
-| PATCH | `/api/notifications/{id}/lue` | Connecté |  | NOT-02 | existe |
-| PATCH | `/api/notifications/me/lues` | Connecté |  | NOT-02 | existe |
-| GET | `/api/notifications/flux` | Connecté | SSE (text/event-stream) | NOT-03 | nouvelle |
-| GET | `/api/alertes` | Patient |  | NOT-04 | nouvelle |
-| POST | `/api/alertes` | Patient | { referentielId, lat, lon, rayon } | NOT-04 | nouvelle |
-| DELETE | `/api/alertes/{id}` | Patient |  | NOT-04 | nouvelle |
-| GET | `/api/reservations/{id}/messages` | Patient, Officine |  | MSG-01 | nouvelle |
-| POST | `/api/reservations/{id}/messages` | Patient, Officine | { texte } | MSG-01 | nouvelle |
+| GET | `/api/notifications/me?nonLues=&page=&taille=` | Connecté | page `{ contenu[], page, taille, total, pages }` | NOT-02 | livrée |
+| GET | `/api/notifications/me/non-lues` | Connecté | `{ count }` | NOT-02 | livrée |
+| PATCH | `/api/notifications/{id}/lue` | Connecté | idempotent ; 404 si elle n'est pas à vous | NOT-02 | livrée |
+| PATCH | `/api/notifications/me/lues` | Connecté | `{ success, count }` | NOT-02 | livrée |
+| GET | `/api/notifications/flux` | Connecté | SSE (text/event-stream) | NOT-03 | livrée |
+| GET | `/api/alertes` | Patient | mes alertes (statut ACTIVE, DECLENCHEE, EXPIREE) | NOT-04 | livrée |
+| POST | `/api/alertes` | Patient | `{ medicamentId }` ou `{ denomination, dosage, forme }`, + `{ lat, lon, rayonKm }` | NOT-04 | livrée |
+| DELETE | `/api/alertes/{id}` | Patient | 404 si elle n'est pas à vous | NOT-04 | livrée |
+| GET | `/api/reservations/{id}/messages` | Patient, Officine (participants) | `{ messages[], ouverte }` | MSG-01 | livrée |
+| POST | `/api/reservations/{id}/messages` | Patient, Officine (participants) | `{ texte }` (1 000 caractères au plus) | MSG-01 | livrée |
 
-Sans route : 
-- NOT-01 : Pas de route : événements internes publiés par les autres blocs.
+### Règles livrées
+
+- **NOT-01, événements** : les autres blocs ne notifient jamais eux-mêmes. Ils publient un événement
+  (catalogue : `domain/model/evenement/Evenements.java`) **dans la transaction de l'action** (table
+  `evenement_sortant`, « outbox »). Si l'action est annulée, l'événement l'est aussi. Une tâche le
+  distribue toutes les 2 s ; en cas d'échec (Kernel injoignable), nouvel essai après 5 s, 10 s,
+  20 s… (au plus 1 h), abandon après 10 essais.
+- **Messages neutres** (`MessagesNeutres`) : un numéro ou un code, jamais le nom d'un médicament, un
+  diagnostic ni le motif d'un refus de soins (le patient le lit dans la réservation ou l'ordonnance).
+  Un compte n'est prévenu qu'une fois par événement, et un événement rejoué ne crée pas de doublon.
+- **Destinataires** : « officine » = titulaire + personnel actif de cette officine seulement ;
+  le prescripteur apprend seulement qu'une ordonnance est « entièrement délivrée ».
+- **NOT-02, source** : table locale par défaut. Avec `NOTIFICATIONS_KERNEL_ENABLED=true` (et
+  `KERNEL_API_KEY`), le dépôt et la boîte passent par le Kernel NOTIFICATION (`/deliveries`,
+  `/inbox`). Le format de ces appels **n'est pas encore vérifié** (la description de l'API du Kernel
+  exige la clé) : ne pas activer avant cette vérification.
+- **NOT-03, temps réel** : chaque événement SSE `notification` porte `{ type, date }`, **sans le
+  message** ; le client relit `GET /me`. Un commentaire `ping` part toutes les 25 s. À la
+  reconnexion, relire `GET /me` (un signal peut se perdre). Le jeton passe dans l'en-tête
+  `Authorization` : utiliser un client SSE fondé sur `fetch` (`EventSource` ne permet pas d'en-tête).
+- **NOT-04, alertes** : produit désigné par sa clé normalisée (dénomination, dosage, forme), rayon de
+  5 km par défaut (20 au plus), zone au Cameroun, 30 jours, 20 alertes actives au plus, pas de
+  doublon (409). Déclenchée quand le disponible d'une offre active, publiée et délivrable d'une
+  officine validée repasse de 0 à au moins 1 (mouvement de stock) dans la zone : une seule
+  notification (`DISPONIBILITE`), aucune réservation créée.
+- **MSG-01, messages** : visibles du patient de la réservation et du personnel de son officine
+  seulement (ni l'administrateur ni une autre officine : 404). Texte seul. L'autre partie reçoit une
+  notification `MESSAGE` sans le texte. Fermeture 30 jours après la fin (409 ensuite) ; **provisoire** :
+  la fin est approchée par la date limite de retrait, en attendant la date de clôture du nouveau
+  modèle de réservation (bloc 4).
 
 ## 15. Bloc 6 · Traçabilité et socle technique
 

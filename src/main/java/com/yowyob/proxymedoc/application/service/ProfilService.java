@@ -17,6 +17,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase;
 import com.yowyob.proxymedoc.application.port.out.OrganisationKernelPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
@@ -27,8 +28,8 @@ import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.PharmacieInscrite;
 import com.yowyob.proxymedoc.domain.service.Geo;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -44,20 +45,20 @@ public class ProfilService implements ProfilsUseCase {
     private final PharmacieRepositoryPort pharmacies;
     private final StockageFichiersPort fichiers;
     private final OrganisationKernelPort organisations;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
     private final Set<String> emailsAdmin;
     private final ResolutionContexte contextes;
 
     public ProfilService(UtilisateurRepositoryPort utilisateurs, PharmacieRepositoryPort pharmacies,
                          StockageFichiersPort fichiers, OrganisationKernelPort organisations,
-                         Notificateur notificateur, @Value("${app.admin.emails:}") List<String> emailsAdmin,
+                         EvenementsPort evenements, @Value("${app.admin.emails:}") List<String> emailsAdmin,
                          ResolutionContexte contextes) {
         this.contextes = contextes;
         this.utilisateurs = utilisateurs;
         this.pharmacies = pharmacies;
         this.fichiers = fichiers;
         this.organisations = organisations;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
         this.emailsAdmin = emailsAdmin.stream()
                 .map(e -> e.trim().toLowerCase(Locale.ROOT))
                 .filter(e -> !e.isEmpty())
@@ -140,10 +141,7 @@ public class ProfilService implements ProfilsUseCase {
                         u.setPharmacieId(pharmacie.getId());
                         return utilisateurs.save(u).map(saved -> new ProfilCree(saved, pharmacie));
                     })
-                    .flatMap(cree -> notificateur.notifierAdmins(TypeNotification.COMPTE,
-                                    "Nouvelle pharmacie à valider : « " + cree.pharmacie().getNom() + " »"
-                                            + (cree.pharmacie().getVille() != null ? " (" + cree.pharmacie().getVille() + ")" : "")
-                                            + ", inscrite par " + cree.utilisateur().nomAffiche() + ".")
+                    .flatMap(cree -> evenements.publier(inscrite(cree.pharmacie(), cree.utilisateur()))
                             .then(rattacherOrganisation(cree, bearer)));
         });
     }
@@ -178,12 +176,14 @@ public class ProfilService implements ProfilsUseCase {
                     ph.setDemandeurId(demandeur.getId());
                     return pharmacies.save(ph);
                 })
-                .flatMap(ph -> notificateur.notifierAdmins(TypeNotification.COMPTE,
-                                "Nouvelle demande d'ouverture d'officine : « " + ph.getNom() + " »"
-                                        + (ph.getVille() != null ? " (" + ph.getVille() + ")" : "")
-                                        + ", par " + demandeur.nomAffiche() + ".")
+                .flatMap(ph -> evenements.publier(inscrite(ph, demandeur))
                         .then(rattacherOrganisation(new ProfilCree(demandeur, ph), bearer))
                         .map(ProfilCree::pharmacie));
+    }
+
+    /** NOT-01 : les administrateurs sont prévenus qu'une officine attend leur décision (PHA-02). */
+    private static PharmacieInscrite inscrite(Pharmacie p, Utilisateur demandeur) {
+        return new PharmacieInscrite(p.getId(), p.getNom(), p.getVille(), demandeur.nomAffiche());
     }
 
     @Override

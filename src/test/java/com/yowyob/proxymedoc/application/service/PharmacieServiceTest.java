@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
+import com.yowyob.proxymedoc.domain.model.evenement.Cible;
+import static org.mockito.ArgumentMatchers.argThat;
 import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
@@ -35,7 +38,7 @@ class PharmacieServiceTest {
 
     private PharmacieRepositoryPort pharmacies;
     private CartographiePort cartographie;
-    private Notificateur notificateur;
+    private EvenementsPort evenements;
     private PharmacieService service;
     private UtilisateurRepositoryPort utilisateurs;
     private Pharmacie pharmacie;
@@ -45,17 +48,15 @@ class PharmacieServiceTest {
     void setUp() {
         pharmacies = mock(PharmacieRepositoryPort.class);
         cartographie = mock(CartographiePort.class);
-        notificateur = mock(Notificateur.class);
+        evenements = mock(EvenementsPort.class);
+        when(evenements.publier(any())).thenReturn(Mono.empty());
         utilisateurs = mock(UtilisateurRepositoryPort.class);
         service = new PharmacieService(pharmacies, mock(StockRepositoryPort.class), mock(MedicamentRepositoryPort.class),
-                mock(StockageFichiersPort.class), cartographie, notificateur, utilisateurs);
+                mock(StockageFichiersPort.class), cartographie, evenements, utilisateurs);
         when(utilisateurs.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
-        when(notificateur.notifier(any(), any(), any())).thenReturn(Mono.empty());
         pharmacie = pharmacie(10, StatutPharmacie.VALIDEE);
         when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie));
         when(pharmacies.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
-        when(notificateur.notifierAdmins(any(), any())).thenReturn(Mono.empty());
-        when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
     }
 
     private static InfosPharmacie nom(String nom) {
@@ -65,14 +66,14 @@ class PharmacieServiceTest {
     @Test
     void renommerUnePharmacieValideePrevientLesAdmins() {
         service.majInfos(pharmacien, nom("Pharmacie du Lac")).block();
-        verify(notificateur).notifierAdmins(eq(TypeNotification.COMPTE), contains("désormais « Pharmacie du Lac »"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.admins(), TypeNotification.COMPTE, "désormais « Pharmacie du Lac »")));
     }
 
     @Test
     void changerLAdresseNePrevientPasLesAdmins() {
         service.majInfos(pharmacien, new InfosPharmacie(null, "5 rue X", null, null, null, null, null, null, null, null,
                 null, null, null)).block();
-        verify(notificateur, never()).notifierAdmins(any(), any());
+        verify(evenements, never()).publier(argThat(Notifie.versGenre(Cible.Admins.class)));
     }
 
     @Test
@@ -98,7 +99,7 @@ class PharmacieServiceTest {
         baseDeDonneesApplique();
         assertThat(service.deciderAgrement(admin(3), 10L, DecisionAgrement.VALIDER, null).block().getStatut())
                 .isEqualTo(StatutPharmacie.VALIDEE);
-        verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.COMPTE), contains("a été validée"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.COMPTE, "a été validée")));
         verify(pharmacies).changerStatut(eq(10L), eq(StatutPharmacie.EN_ATTENTE), eq(StatutPharmacie.VALIDEE), isNull(),
                 eq(3L), any());
     }
@@ -118,7 +119,7 @@ class PharmacieServiceTest {
         Pharmacie p = service.deciderAgrement(admin(3), 10L, DecisionAgrement.SUSPENDRE, " Agrément expiré ").block();
         assertThat(p.getStatut()).isEqualTo(StatutPharmacie.SUSPENDUE);
         assertThat(p.getMotifStatut()).isEqualTo("Agrément expiré");
-        verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.COMPTE), contains("Motif : Agrément expiré"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.COMPTE, "Motif : Agrément expiré")));
     }
 
     @Test
@@ -143,7 +144,7 @@ class PharmacieServiceTest {
         StepVerifier.create(service.deciderAgrement(admin(3), 10L, DecisionAgrement.VALIDER, null))
                 .expectErrorMatches(e -> e instanceof TransitionInterditeException && e.getMessage().contains("autre administrateur"))
                 .verify();
-        verify(notificateur, never()).notifierPharmacie(anyLong(), any(), any());
+        verify(evenements, never()).publier(argThat(Notifie.versGenre(Cible.Officine.class)));
     }
 
     @Test
@@ -151,7 +152,7 @@ class PharmacieServiceTest {
         pharmacie.setStatut(StatutPharmacie.SUSPENDUE);
         baseDeDonneesApplique();
         assertThat(service.changerStatut(admin(3), 10L, "validee", null).block().getStatut()).isEqualTo(StatutPharmacie.VALIDEE);
-        verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.COMPTE), contains("rouverte"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.COMPTE, "rouverte")));
     }
 
     @Test
@@ -171,8 +172,9 @@ class PharmacieServiceTest {
         service.deciderAgrement(admin(3), 10L, DecisionAgrement.VALIDER, null).block();
         assertThat(demandeur.getRole()).isEqualTo(Role.PHARMACIE);
         assertThat(demandeur.getPharmacieId()).isEqualTo(10L);
-        // Désormais rattaché : il est prévenu avec le personnel, pas une seconde fois.
-        verify(notificateur, never()).notifier(eq(1L), any(), any());
+        // Désormais rattaché : prévenu avec le personnel ; le doublon (demandeur + officine) est
+        // éliminé à l'envoi par le bloc 5 (NotificationServiceTest).
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.COMPTE, "a été validée")));
     }
 
     @Test
@@ -184,7 +186,7 @@ class PharmacieServiceTest {
         baseDeDonneesApplique();
         service.deciderAgrement(admin(3), 10L, DecisionAgrement.REJETER, "RCCM illisible").block();
         assertThat(demandeur.getRole()).isEqualTo(Role.PATIENT);
-        verify(notificateur).notifier(eq(1L), eq(TypeNotification.COMPTE), contains("RCCM illisible"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(1), TypeNotification.COMPTE, "RCCM illisible")));
         verify(utilisateurs, never()).save(any());
     }
 

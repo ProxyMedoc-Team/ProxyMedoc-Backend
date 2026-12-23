@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
+import com.yowyob.proxymedoc.domain.model.evenement.Cible;
+import static org.mockito.ArgumentMatchers.argThat;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,7 +40,7 @@ class HabilitationServiceTest {
 
     private HabilitationRepositoryPort habilitations;
     private StockageFichiersPort fichiers;
-    private Notificateur notificateur;
+    private EvenementsPort evenements;
     private HabilitationService service;
     private final Utilisateur medecin = medecin(4);
     private final Utilisateur admin = admin(3);
@@ -48,9 +51,10 @@ class HabilitationServiceTest {
     void setUp() {
         habilitations = mock(HabilitationRepositoryPort.class);
         fichiers = mock(StockageFichiersPort.class);
-        notificateur = mock(Notificateur.class);
+        evenements = mock(EvenementsPort.class);
+        when(evenements.publier(any())).thenReturn(Mono.empty());
         UtilisateurRepositoryPort utilisateurs = mock(UtilisateurRepositoryPort.class);
-        service = new HabilitationService(habilitations, utilisateurs, fichiers, notificateur);
+        service = new HabilitationService(habilitations, utilisateurs, fichiers, evenements);
         when(habilitations.enCours(anyLong(), any())).thenReturn(Mono.empty());
         when(habilitations.save(any())).thenAnswer(inv -> {
             Habilitation h = inv.getArgument(0);
@@ -60,8 +64,6 @@ class HabilitationServiceTest {
         when(fichiers.stocker(any(), eq("habilitations"), eq("pieces"), eq(TypeFichier.DOCUMENT)))
                 .thenReturn(Mono.just("/uploads/habilitations/pieces/p1.pdf"));
         when(utilisateurs.findAllById(any())).thenReturn(Flux.just(medecin));
-        when(notificateur.notifierAdmins(any(), any())).thenReturn(Mono.empty());
-        when(notificateur.notifier(any(), any(), any())).thenReturn(Mono.empty());
     }
 
     private Habilitation existante(StatutHabilitation statut, LocalDate expiration) {
@@ -95,7 +97,7 @@ class HabilitationServiceTest {
         assertThat(h.getType()).isEqualTo(TypeHabilitation.MEDECIN);
         assertThat(h.getStatut()).isEqualTo(StatutHabilitation.DEMANDEE);
         assertThat(h.references()).containsExactly("/uploads/habilitations/pieces/p1.pdf");
-        verify(notificateur).notifierAdmins(eq(TypeNotification.COMPTE), contains("OMC-1"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.admins(), TypeNotification.COMPTE, "OMC-1")));
     }
 
     @Test
@@ -136,7 +138,7 @@ class HabilitationServiceTest {
         assertThat(d.titulaire()).isSameAs(medecin);
         verify(habilitations).changerStatut(eq(7L), eq(StatutHabilitation.DEMANDEE), eq(StatutHabilitation.VALIDEE),
                 isNull(), eq(aujourdHui.plusYears(1)), eq(3L), any());
-        verify(notificateur).notifier(eq(4L), eq(TypeNotification.COMPTE), contains("validée jusqu'au"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(4), TypeNotification.COMPTE, "validée jusqu'au")));
     }
 
     @Test
@@ -161,7 +163,7 @@ class HabilitationServiceTest {
         assertThat(service.estMedecinHabilite(medecin).block()).isTrue();
         service.suspendre(admin, 7L, "Radiation de l'Ordre").block();
         assertThat(service.estMedecinHabilite(medecin).block()).isFalse();
-        verify(notificateur).notifier(eq(4L), eq(TypeNotification.COMPTE), contains("plus émettre"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(4), TypeNotification.COMPTE, "plus émettre")));
         service.reactiver(admin, 7L).block();
         assertThat(service.estMedecinHabilite(medecin).block()).isTrue();
     }
@@ -188,7 +190,7 @@ class HabilitationServiceTest {
         StepVerifier.create(service.rejeter(admin, 7L, "Pièce illisible"))
                 .expectErrorMatches(e -> e instanceof TransitionInterditeException && e.getMessage().contains("autre administrateur"))
                 .verify();
-        verify(notificateur, never()).notifier(any(), any(), any());
+        verify(evenements, never()).publier(argThat(Notifie.versGenre(Cible.Compte.class)));
     }
 
     @Test

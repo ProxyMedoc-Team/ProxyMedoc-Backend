@@ -74,6 +74,16 @@ app:
     expiration-cron: "0 0 1 * * *"
   prescriptions:
     expiration-cron: "0 15 1 * * *"
+  # Bloc 5 (NOT-01) : événements enregistrés avec l'action (outbox), distribués toutes les 2 s.
+  evenements:
+    distribution:
+      enabled: ${EVENEMENTS_DISTRIBUTION_ENABLED:true}
+      delai-ms: 2000
+  notifications:
+    kernel:
+      # true : notifications et boîte de réception par le Kernel NOTIFICATION (exige KERNEL_API_KEY).
+      # false (défaut) : table locale. Contrat Kernel non encore vérifié : voir KernelNotificationsAdapter.
+      enabled: ${NOTIFICATIONS_KERNEL_ENABLED:false}
 
 # OpenRouteService (HeiGIT) : itinéraires, distances routières, géocodage. Sans clé : repli à vol d'oiseau.
 openrouteservice:
