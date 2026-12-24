@@ -154,11 +154,17 @@ public class AuthController {
                         .map(id -> new Compte(id, jetons)));
     }
 
-    /** Profil de l'utilisateur connecté ; « profilRequis » si l'inscription reste à terminer. */
+    /**
+     * Profil de l'utilisateur connecté ; « profilRequis » si l'inscription reste à terminer. Un
+     * compte anonymisé (CNF-02) reçoit 403 : il n'a plus de profil à montrer ni à recréer.
+     */
     @GetMapping("/me")
     public Mono<Map<String, Object>> moi() {
         return courant.session()
                 .switchIfEmpty(Mono.error(new AccesRefuseException("Non authentifié")))
+                .flatMap(s -> s.utilisateur() != null && s.utilisateur().estAnonymise()
+                        ? courant.requis().thenReturn(s)
+                        : Mono.just(s))
                 .map(AuthController::moi);
     }
 

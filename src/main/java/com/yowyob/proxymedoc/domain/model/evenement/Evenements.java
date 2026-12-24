@@ -158,6 +158,27 @@ public final class Evenements {
                               boolean versOfficine) implements Evenement {
     }
 
+    // ------------------------------------------------------------------ Conformité (bloc 7)
+
+    /** CNF-02 : un patient demande l'effacement de ses données ; les administrateurs sont prévenus. */
+    public record EffacementDemande(Long demandeId) implements Evenement {
+    }
+
+    /**
+     * CNF-02 : demande refusée ; le patient lit le motif dans sa demande. Une demande acceptée ne
+     * notifie pas : le compte est anonymisé et ne peut plus se connecter.
+     */
+    public record EffacementRefuse(Long demandeId, Long patientId) implements Evenement {
+    }
+
+    /** SIG-01 : nouveau signalement pour cette officine (sans l'identité du patient). */
+    public record SignalementRecu(Long signalementId, Long pharmacieId) implements Evenement {
+    }
+
+    /** SIG-01 : l'officine a répondu ; le patient est prévenu, la réponse se lit dans le signalement. */
+    public record SignalementTraite(Long signalementId, Long patientId) implements Evenement {
+    }
+
     /** Tous les événements connus, pour relire l'outbox (le nom simple de la classe sert de type). */
     public static final List<Class<? extends Evenement>> TYPES = List.of(
             ReservationChangee.class,
@@ -180,7 +201,11 @@ public final class Evenements {
             PersonnelRetire.class,
             GardeDemandee.class,
             GardeDecidee.class,
-            MessageRecu.class);
+            MessageRecu.class,
+            EffacementDemande.class,
+            EffacementRefuse.class,
+            SignalementRecu.class,
+            SignalementTraite.class);
 
     /** Type d'un événement tel qu'il est enregistré dans l'outbox. */
     public static String type(Evenement evenement) {

@@ -1,0 +1,493 @@
+{
+  "info": {
+    "name": "ProxyMédoc · Bloc 7 · Administration et conformité",
+    "description": "ADM-01, CNF-01 à CNF-03 et SIG-01. Renseigner baseUrl et les jetons (patient, officine, admin) dans les variables.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "tokenPatient",
+      "value": ""
+    },
+    {
+      "key": "tokenOfficine",
+      "value": ""
+    },
+    {
+      "key": "tokenAdmin",
+      "value": ""
+    },
+    {
+      "key": "pharmacieId",
+      "value": "1"
+    },
+    {
+      "key": "offreId",
+      "value": "1"
+    },
+    {
+      "key": "signalementId",
+      "value": "1"
+    },
+    {
+      "key": "demandeId",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "ADM-01 · Tableau de bord",
+      "item": [
+        {
+          "name": "Statistiques anonymes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "stats"
+              ]
+            },
+            "description": "Compteur de 1 à 4 → null, listé dans « masques »."
+          }
+        }
+      ]
+    },
+    {
+      "name": "CNF-01 · Export du patient",
+      "item": [
+        {
+          "name": "Exporter mes données (JSON)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenPatient}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/me/export",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "me",
+                "export"
+              ]
+            },
+            "description": ""
+          }
+        }
+      ]
+    },
+    {
+      "name": "CNF-02 · Effacement",
+      "item": [
+        {
+          "name": "Demander l'effacement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenPatient}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/me/effacement",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "me",
+                "effacement"
+              ]
+            },
+            "description": "409 si une demande est déjà en attente.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"motif\": \"Je quitte ProxyMédoc\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Mes demandes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenPatient}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/patients/me/effacements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "patients",
+                "me",
+                "effacements"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Demandes en attente (admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/effacements?statut=EN_ATTENTE&page=0&taille=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "effacements"
+              ],
+              "query": [
+                {
+                  "key": "statut",
+                  "value": "EN_ATTENTE"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "taille",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Refuser (motivé)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/effacements/{{demandeId}}/decider",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "effacements",
+                "{{demandeId}}",
+                "decider"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"REFUSER\",\n  \"motif\": \"Une délivrance est en cours\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Accepter (anonymise le compte)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenAdmin}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/effacements/{{demandeId}}/decider",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "admin",
+                "effacements",
+                "{{demandeId}}",
+                "decider"
+              ]
+            },
+            "description": "Irréversible : le compte ne peut plus agir.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"decision\": \"ACCEPTER\",\n  \"motif\": \"Aucune obligation de conservation en cours\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "CNF-03 · Exports CSV de l'officine",
+      "item": [
+        {
+          "name": "Stock (CSV)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOfficine}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/officine/exports/stock.csv",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "officine",
+                "exports",
+                "stock.csv"
+              ]
+            },
+            "description": "Titulaire seulement."
+          }
+        },
+        {
+          "name": "Reçus (CSV)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOfficine}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/officine/exports/recus.csv?du=2027-01-01&au=2027-01-31",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "officine",
+                "exports",
+                "recus.csv"
+              ],
+              "query": [
+                {
+                  "key": "du",
+                  "value": "2027-01-01"
+                },
+                {
+                  "key": "au",
+                  "value": "2027-01-31"
+                }
+              ]
+            },
+            "description": "Bornes incluses ; en-tête seul tant que le bloc 4 n'émet pas de reçus."
+          }
+        }
+      ]
+    },
+    {
+      "name": "SIG-01 · Signalements",
+      "item": [
+        {
+          "name": "Signaler un prix faux",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenPatient}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/signalements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "signalements"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pharmacieId\": {{pharmacieId}},\n  \"type\": \"PRIX\",\n  \"offreId\": {{offreId}},\n  \"message\": \"Le prix affiché ne correspond pas\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "Mes signalements",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenPatient}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/signalements/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "signalements",
+                "me"
+              ]
+            },
+            "description": ""
+          }
+        },
+        {
+          "name": "Signalements de mon officine",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOfficine}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/officine/signalements?statut=OUVERT&page=0&taille=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "officine",
+                "signalements"
+              ],
+              "query": [
+                {
+                  "key": "statut",
+                  "value": "OUVERT"
+                },
+                {
+                  "key": "page",
+                  "value": "0"
+                },
+                {
+                  "key": "taille",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Sans l'identité du patient."
+          }
+        },
+        {
+          "name": "Traiter un signalement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{tokenOfficine}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/officine/signalements/{{signalementId}}/traiter",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "officine",
+                "signalements",
+                "{{signalementId}}",
+                "traiter"
+              ]
+            },
+            "description": "409 si déjà traité.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reponse\": \"Prix corrigé, merci\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

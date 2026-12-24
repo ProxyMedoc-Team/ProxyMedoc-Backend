@@ -11,6 +11,10 @@ import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.evenement.Cible;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenement;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenements.AgrementDecide;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.EffacementDemande;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.EffacementRefuse;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.SignalementRecu;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.SignalementTraite;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenements.AlerteDisponibiliteDeclenchee;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenements.GardeDecidee;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenements.GardeDemandee;
@@ -73,6 +77,14 @@ public final class MessagesNeutres {
                             + (e.demandeur() != null ? ", par " + e.demandeur() : "") + "."));
             case PharmacieModifiee e -> List.of(admins(TypeNotification.COMPTE, modification(e)));
             case AgrementDecide e -> agrement(e);
+            case EffacementDemande e -> List.of(admins(TypeNotification.ADMIN,
+                    "Nouvelle demande d'effacement de données n°" + e.demandeId() + " à examiner."));
+            case EffacementRefuse e -> List.of(compte(e.patientId(), TypeNotification.COMPTE,
+                    "Votre demande d'effacement n°" + e.demandeId() + " a été refusée. Ouvrez-la pour connaître le motif."));
+            case SignalementRecu e -> List.of(officine(e.pharmacieId(), TypeNotification.SIGNALEMENT,
+                    "Nouveau signalement n°" + e.signalementId() + " à traiter."));
+            case SignalementTraite e -> List.of(compte(e.patientId(), TypeNotification.SIGNALEMENT,
+                    "L'officine a répondu à votre signalement n°" + e.signalementId() + "."));
             case HabilitationDemandee e -> List.of(admins(TypeNotification.COMPTE,
                     "Nouvelle demande d'habilitation " + libelle(e.type()) + " de " + e.demandeur()
                             + " (n° " + e.numero() + ") à examiner."));
