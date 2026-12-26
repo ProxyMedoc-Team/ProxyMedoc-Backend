@@ -27,7 +27,11 @@ import com.yowyob.proxymedoc.domain.model.Garde;
 import com.yowyob.proxymedoc.domain.model.HoraireException;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.MouvementStock;
-import com.yowyob.proxymedoc.domain.model.Notification;
+import com.yowyob.proxymedoc.domain.model.AlerteDisponibilite;
+import com.yowyob.proxymedoc.domain.model.MessageReservation;
+import com.yowyob.proxymedoc.domain.model.NotificationRecue;
+import com.yowyob.proxymedoc.application.port.in.MessagesReservationUseCase;
+import com.yowyob.proxymedoc.domain.model.SignalNotification;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Prescription;
@@ -286,15 +290,64 @@ final class Payloads {
         return m;
     }
 
-    static Map<String, Object> notification(Notification n) {
+    /** Notification de la boîte (NOT-02). Identifiant numérique en local, texte au Kernel. */
+    static Map<String, Object> notification(NotificationRecue n) {
         Map<String, Object> m = new HashMap<>();
-        m.put("id", n.getId());
-        m.put("message", n.getMessage());
-        m.put("type", n.getType());
-        m.put("dateEnvoi", n.getDateEnvoi());
-        m.put("estLue", Boolean.TRUE.equals(n.getEstLue()));
-        m.put("destinataireId", n.getDestinataireId());
+        m.put("id", identifiant(n.id()));
+        m.put("message", n.message());
+        m.put("type", n.type());
+        m.put("dateEnvoi", n.date());
+        m.put("estLue", n.lue());
         return m;
+    }
+
+    /** Alerte « de nouveau disponible » (NOT-04). */
+    static Map<String, Object> alerte(AlerteDisponibilite a, java.time.LocalDateTime maintenant) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", a.getId());
+        m.put("libelle", a.getLibelle());
+        m.put("lat", a.getLatitude());
+        m.put("lon", a.getLongitude());
+        m.put("rayonKm", a.getRayonKm());
+        m.put("statut", a.statut(maintenant));
+        m.put("creeLe", a.getCreeLe());
+        m.put("expireLe", a.getExpireLe());
+        m.put("declencheeLe", a.getDeclencheeLe());
+        m.put("pharmacieId", a.getPharmacieId());
+        return m;
+    }
+
+    /** Conversation d'une réservation (MSG-01). */
+    static Map<String, Object> conversation(MessagesReservationUseCase.Conversation c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("messages", c.messages().stream().map(Payloads::message).toList());
+        m.put("ouverte", c.ouverte());
+        return m;
+    }
+
+    static Map<String, Object> message(MessageReservation msg) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", msg.getId());
+        m.put("cote", msg.getCote());
+        m.put("auteurId", msg.getAuteurId());
+        m.put("texte", msg.getTexte());
+        m.put("creeLe", msg.getCreeLe());
+        return m;
+    }
+
+    /** Signal temps réel (NOT-03) : sans le message, le client relit sa boîte. */
+    static Map<String, Object> signal(SignalNotification s) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("type", s.type());
+        m.put("date", s.date());
+        return m;
+    }
+
+    private static Object identifiant(String id) {
+        if (id != null && id.chars().allMatch(Character::isDigit) && !id.isEmpty() && id.length() < 19) {
+            return Long.valueOf(id);
+        }
+        return id;
     }
 
     static Map<String, Object> offre(OffreClassee e) {

@@ -4,6 +4,7 @@ import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.DecisionAgrement;
 import com.yowyob.proxymedoc.domain.model.Pagination;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.Page;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -29,8 +30,9 @@ import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.Stock;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.AgrementDecide;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.PharmacieModifiee;
 import com.yowyob.proxymedoc.domain.service.Geo;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -43,12 +45,12 @@ public class PharmacieService implements PharmaciesUseCase {
     private final MedicamentRepositoryPort medicaments;
     private final StockageFichiersPort fichiers;
     private final CartographiePort cartographie;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
     private final UtilisateurRepositoryPort utilisateurs;
 
     public PharmacieService(PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks,
                             MedicamentRepositoryPort medicaments, StockageFichiersPort fichiers,
-                            CartographiePort cartographie, Notificateur notificateur,
+                            CartographiePort cartographie, EvenementsPort evenements,
                             UtilisateurRepositoryPort utilisateurs) {
         this.utilisateurs = utilisateurs;
         this.pharmacies = pharmacies;
@@ -56,7 +58,7 @@ public class PharmacieService implements PharmaciesUseCase {
         this.medicaments = medicaments;
         this.fichiers = fichiers;
         this.cartographie = cartographie;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
     }
 
     @Override
@@ -154,7 +156,8 @@ public class PharmacieService implements PharmaciesUseCase {
                         : Mono.error(new TransitionInterditeException(
                                 "Cette officine vient d'être traitée par un autre administrateur : rechargez la page")))
                 .flatMap(saved -> (decision == DecisionAgrement.VALIDER ? nommerTitulaire(saved) : Mono.<Void>empty())
-                        .then(prevenir(saved, messageStatut(saved, decision, motif)))
+                        .then(evenements.publier(new AgrementDecide(saved.getId(), saved.getDemandeurId(),
+                                saved.getNom(), decision, motif)))
                         .thenReturn(saved));
     }
 
@@ -176,27 +179,6 @@ public class PharmacieService implements PharmaciesUseCase {
                 .then();
     }
 
-    /** Le personnel rattaché à l'officine, et le demandeur s'il ne l'est pas (encore) : rejet d'une demande. */
-    private Mono<Void> prevenir(Pharmacie p, String message) {
-        Mono<Void> personnel = notificateur.notifierPharmacie(p.getId(), TypeNotification.COMPTE, message);
-        if (p.getDemandeurId() == null) {
-            return personnel;
-        }
-        return personnel.then(utilisateurs.findById(p.getDemandeurId())
-                .filter(u -> !u.gere(p.getId()))
-                .flatMap(u -> notificateur.notifier(u.getId(), TypeNotification.COMPTE, message)));
-    }
-
-    private static String messageStatut(Pharmacie p, DecisionAgrement decision, String motif) {
-        String suffixe = motif == null ? "" : " Motif : " + motif;
-        return switch (decision) {
-            case VALIDER -> "Votre pharmacie « " + p.getNom() + " » a été validée : elle est désormais visible des patients.";
-            case ROUVRIR -> "Votre pharmacie « " + p.getNom() + " » est rouverte : elle est de nouveau visible des patients.";
-            case SUSPENDRE -> "Votre pharmacie « " + p.getNom() + " » a été suspendue : elle n'apparaît plus aux patients"
-                    + " et ne reçoit plus de demandes." + suffixe;
-            case REJETER -> "Votre demande d'inscription pour « " + p.getNom() + " » a été rejetée." + suffixe;
-        };
-    }
 
     @Override
     @Transactional
@@ -212,10 +194,7 @@ public class PharmacieService implements PharmaciesUseCase {
                 if (!saved.estValidee() || !(nomChange || licenceChange)) {
                     return Mono.just(saved);
                 }
-                String quoi = nomChange && licenceChange ? "son nom et son numéro de licence"
-                        : nomChange ? "son nom (désormais « " + saved.getNom() + " »)" : "son numéro de licence";
-                return notificateur.notifierAdmins(TypeNotification.COMPTE,
-                        "La pharmacie « " + ancienNom + " » a modifié " + quoi + ". Vérifiez si nécessaire.")
+                return evenements.publier(new PharmacieModifiee(saved.getId(), ancienNom, saved.getNom(), licenceChange))
                         .thenReturn(saved);
             });
         });

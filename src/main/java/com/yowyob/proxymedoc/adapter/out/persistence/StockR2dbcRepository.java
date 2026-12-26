@@ -19,7 +19,7 @@ interface StockR2dbcRepository extends ReactiveCrudRepository<StockEntity, Long>
     /**
      * REC-03 : offres réservables des officines validées dont la dénomination normalisée (sans
      * accents ni majuscules, espaces réduits) est l'une de celles demandées. L'expression est
-     * celle de l'index idx_medicament_denomination_normalisee (changelog 008-rec03-couverture) : à garder identique.
+     * celle de l'index idx_medicament_denomination_normalisee (changelog 010-rec03-couverture) : à garder identique.
      */
     @Query("""
             SELECT s.* FROM stock s

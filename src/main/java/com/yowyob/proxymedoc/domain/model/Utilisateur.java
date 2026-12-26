@@ -1,6 +1,7 @@
 package com.yowyob.proxymedoc.domain.model;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Objects;
 
 /**
@@ -27,6 +28,11 @@ public class Utilisateur {
     private LocalDate dateNaissance;
     /** IDN-08 : contexte choisi ({@code PATIENT}, {@code OFFICINE:<id>}) ; null = contexte par défaut. */
     private String contexteActif;
+    /** CNF-02 : compte anonymisé (effacement accepté) ; il ne peut plus agir. */
+    private LocalDateTime anonymiseLe;
+
+    /** Nom affiché à la place de l'identité d'un compte effacé. */
+    public static final String NOM_ANONYME = "Patient supprimé";
 
     public static final int NOM_MAX = 100;
     private static final java.util.regex.Pattern TELEPHONE = java.util.regex.Pattern.compile("^\\+?[0-9 .-]{6,20}$");
@@ -139,6 +145,34 @@ public class Utilisateur {
         this.dateInscription = o.dateInscription;
         this.dateNaissance = o.dateNaissance;
         this.contexteActif = o.contexteActif;
+        this.anonymiseLe = o.anonymiseLe;
+    }
+
+    /**
+     * CNF-02 : efface l'identité du compte. L'email, unique et obligatoire en base, est remplacé par
+     * une adresse non routable ; le lien au compte Yowyob est gardé pour qu'il ne puisse pas se
+     * réinscrire avec un profil neuf ni réutiliser celui-ci.
+     */
+    public void anonymiser(LocalDateTime maintenant) {
+        this.nom = NOM_ANONYME;
+        this.prenom = null;
+        this.email = "efface-" + id + "@anonyme.invalid";
+        this.telephone = null;
+        this.dateNaissance = null;
+        this.contexteActif = null;
+        this.anonymiseLe = maintenant;
+    }
+
+    public boolean estAnonymise() {
+        return anonymiseLe != null;
+    }
+
+    public LocalDateTime getAnonymiseLe() {
+        return anonymiseLe;
+    }
+
+    public void setAnonymiseLe(LocalDateTime anonymiseLe) {
+        this.anonymiseLe = anonymiseLe;
     }
 
     public boolean gere(Long idPharmacie) {

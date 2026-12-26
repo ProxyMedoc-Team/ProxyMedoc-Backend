@@ -2,7 +2,6 @@ package com.yowyob.proxymedoc.application.service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -12,6 +11,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.HorairesUseCase;
 import com.yowyob.proxymedoc.application.port.out.GardeRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.HorairesRepositoryPort;
@@ -27,8 +27,9 @@ import com.yowyob.proxymedoc.domain.model.Pagination;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.PlageHoraire;
 import com.yowyob.proxymedoc.domain.model.StatutGarde;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.GardeDecidee;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.GardeDemandee;
 import com.yowyob.proxymedoc.domain.service.CalculOuverture;
 import reactor.core.publisher.Mono;
 
@@ -39,19 +40,18 @@ public class HoraireService implements HorairesUseCase {
     static final int JOURS_EXCEPTIONS = 60;
     /** Une exception se déclare au plus un an à l'avance. */
     static final int JOURS_EXCEPTION_MAX = 366;
-    private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH'h'mm");
 
     private final HorairesRepositoryPort horaires;
     private final GardeRepositoryPort gardes;
     private final PharmacieRepositoryPort pharmacies;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
 
     public HoraireService(HorairesRepositoryPort horaires, GardeRepositoryPort gardes, PharmacieRepositoryPort pharmacies,
-                          Notificateur notificateur) {
+                          EvenementsPort evenements) {
         this.horaires = horaires;
         this.gardes = gardes;
         this.pharmacies = pharmacies;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
     }
 
     // ------------------------------------------------------------------ horaires (PHA-04)
@@ -168,9 +168,8 @@ public class HoraireService implements HorairesUseCase {
                                     ? Mono.<Garde>error(new TransitionInterditeException(
                                             "Une garde demandée ou validée couvre déjà une partie de cette période"))
                                     : gardes.save(garde))
-                            .flatMap(saved -> notificateur.notifierAdmins(TypeNotification.ADMIN,
-                                            "Garde à valider : " + p.getNom() + " du " + FORMAT.format(debut) + " au "
-                                                    + FORMAT.format(fin))
+                            .flatMap(saved -> evenements.publier(new GardeDemandee(saved.getId(), p.getId(),
+                                            p.getNom(), debut, fin))
                                     .thenReturn(saved));
                 });
     }
@@ -210,8 +209,8 @@ public class HoraireService implements HorairesUseCase {
                                             "Une garde validée de cette officine couvre déjà une partie de cette période"))
                                     : changer(g, StatutGarde.VALIDEE, null, admin.getId()));
                 })
-                .flatMap(g -> notificateur.notifierPharmacie(g.getPharmacieId(), TypeNotification.COMPTE,
-                                "Votre garde du " + FORMAT.format(g.getDebut()) + " au " + FORMAT.format(g.getFin()) + " est validée")
+                .flatMap(g -> evenements.publier(new GardeDecidee(g.getId(), g.getPharmacieId(), g.getDebut(),
+                                g.getFin(), true, null))
                         .then(detailler(List.of(g)).map(List::getFirst)));
     }
 
@@ -229,9 +228,8 @@ public class HoraireService implements HorairesUseCase {
                     g.verifierEnAttente();
                     return changer(g, StatutGarde.REJETEE, m, admin.getId());
                 })
-                .flatMap(g -> notificateur.notifierPharmacie(g.getPharmacieId(), TypeNotification.COMPTE,
-                                "Votre garde du " + FORMAT.format(g.getDebut()) + " au " + FORMAT.format(g.getFin())
-                                        + " est refusée : " + m)
+                .flatMap(g -> evenements.publier(new GardeDecidee(g.getId(), g.getPharmacieId(), g.getDebut(),
+                                g.getFin(), false, m))
                         .then(detailler(List.of(g)).map(List::getFirst)));
     }
 

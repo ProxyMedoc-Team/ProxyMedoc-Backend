@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
+import static org.mockito.ArgumentMatchers.argThat;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,7 +36,7 @@ class HoraireServiceTest {
     private HorairesRepositoryPort horaires;
     private GardeRepositoryPort gardes;
     private PharmacieRepositoryPort pharmacies;
-    private Notificateur notificateur;
+    private EvenementsPort evenements;
     private HoraireService service;
     private final LocalDateTime demain = CalculOuverture.maintenant().plusDays(1).withHour(20).withMinute(0);
 
@@ -43,8 +45,9 @@ class HoraireServiceTest {
         horaires = mock(HorairesRepositoryPort.class);
         gardes = mock(GardeRepositoryPort.class);
         pharmacies = mock(PharmacieRepositoryPort.class);
-        notificateur = mock(Notificateur.class);
-        service = new HoraireService(horaires, gardes, pharmacies, notificateur);
+        evenements = mock(EvenementsPort.class);
+        when(evenements.publier(any())).thenReturn(Mono.empty());
+        service = new HoraireService(horaires, gardes, pharmacies, evenements);
         when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(pharmacies.findAllById(any())).thenReturn(Flux.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(gardes.save(any())).thenAnswer(inv -> {
@@ -52,8 +55,6 @@ class HoraireServiceTest {
             g.setId(7L);
             return Mono.just(g);
         });
-        when(notificateur.notifierAdmins(any(), any())).thenReturn(Mono.empty());
-        when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
     }
 
     private Garde garde(StatutGarde statut) {
@@ -68,7 +69,7 @@ class HoraireServiceTest {
         when(gardes.parPharmacie(10L)).thenReturn(Flux.empty());
         Garde g = service.demanderGarde(pharmacien(2, 10L), demain, demain.plusHours(12)).block();
         assertThat(g.getStatut()).isEqualTo(StatutGarde.EN_ATTENTE);
-        verify(notificateur).notifierAdmins(eq(TypeNotification.ADMIN), any());
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.admins(), TypeNotification.ADMIN, null)));
     }
 
     @Test
@@ -96,7 +97,7 @@ class HoraireServiceTest {
         var d = service.validerGarde(admin(3), 7L).block();
         assertThat(d.garde().getStatut()).isEqualTo(StatutGarde.VALIDEE);
         assertThat(d.pharmacieNom()).isEqualTo("Pharmacie 10");
-        verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.COMPTE), any());
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.COMPTE, null)));
     }
 
     @Test

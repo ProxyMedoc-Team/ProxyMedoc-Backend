@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -43,7 +44,7 @@ class ReservationServiceTest {
     private PharmacieRepositoryPort pharmacies;
     private StockRepositoryPort stocks;
     private UtilisateurRepositoryPort utilisateurs;
-    private Notificateur notificateur;
+    private EvenementsPort evenements;
     private ReservationService service;
     private final Utilisateur patient = patient(1);
 
@@ -54,10 +55,11 @@ class ReservationServiceTest {
         pharmacies = mock(PharmacieRepositoryPort.class);
         stocks = mock(StockRepositoryPort.class);
         utilisateurs = mock(UtilisateurRepositoryPort.class);
-        notificateur = mock(Notificateur.class);
+        evenements = mock(EvenementsPort.class);
+        when(evenements.publier(any())).thenReturn(Mono.empty());
         TransactionalOperator transaction = mock(TransactionalOperator.class);
         when(transaction.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
-        service = new ReservationService(reservations, medicaments, pharmacies, stocks, utilisateurs, notificateur,
+        service = new ReservationService(reservations, medicaments, pharmacies, stocks, utilisateurs, evenements,
                 transaction);
 
         when(medicaments.findById(5L)).thenReturn(Mono.just(medicament(5, 10L, "Amoxicilline", "500 mg")));
@@ -71,8 +73,6 @@ class ReservationServiceTest {
             if (r.getId() == null) r.setId(42L);
             return Mono.just(r);
         });
-        when(notificateur.notifier(anyLong(), any(), any())).thenReturn(Mono.empty());
-        when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
         when(stocks.bloquer(anyLong(), anyLong(), anyInt())).thenReturn(Mono.just(true));
         when(stocks.liberer(anyLong(), anyLong(), anyInt())).thenReturn(Mono.empty());
         when(stocks.consommer(anyLong(), anyLong(), anyInt())).thenReturn(Mono.just(true));
@@ -117,7 +117,7 @@ class ReservationServiceTest {
         when(reservations.save(enConflit)).thenReturn(Mono.error(new OptimisticLockingFailureException("conflit")));
 
         assertThat(service.expirerEchues().block()).isEqualTo(1L);
-        verify(notificateur).notifier(eq(1L), eq(TypeNotification.RESERVATION), contains("a expiré"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(1), TypeNotification.RESERVATION, "a expiré")));
     }
 
     @Test
@@ -127,7 +127,8 @@ class ReservationServiceTest {
         assertThat(d.medicamentNom()).isEqualTo("Amoxicilline");
         assertThat(d.patientNom()).isEqualTo("Awa Patient1");
         verify(stocks).bloquer(5L, 10L, 3);
-        verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.RESERVATION), and(contains("Nouvelle réservation n°42"), argThat((String m) -> !m.contains("Amoxicilline"))));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.RESERVATION, "Nouvelle demande de réservation n°42")));
+        verify(evenements, never()).publier(argThat(Notifie.texte("Amoxicilline")));
     }
 
     @Test
@@ -192,7 +193,7 @@ class ReservationServiceTest {
         r.setId(42L);
         when(reservations.findById(42L)).thenReturn(Mono.just(r));
         service.changerStatut(42L, pharmacien(2, 10L), StatutReservation.VALIDE, null).block();
-        verify(notificateur).notifier(eq(1L), eq(TypeNotification.RESERVATION), contains("est confirmée par Pharmacie 10"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(1), TypeNotification.RESERVATION, "n°42 est acceptée")));
     }
 
     @Test
@@ -204,6 +205,6 @@ class ReservationServiceTest {
         assertThat(service.expirerEchues().block()).isEqualTo(1L);
         assertThat(r.getStatut()).isEqualTo(StatutReservation.EXPIREE);
         verify(stocks).liberer(5L, 10L, 1);
-        verify(notificateur).notifier(eq(1L), eq(TypeNotification.RESERVATION), contains("a expiré"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(1), TypeNotification.RESERVATION, "a expiré")));
     }
 }

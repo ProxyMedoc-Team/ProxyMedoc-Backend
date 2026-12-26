@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.domain.model.evenement.Cible;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenement;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -67,7 +69,6 @@ class PrescriptionServiceTest {
     private ReferentielPort referentiel;
     private HabilitationPort habilitations;
     private EvenementsPort evenements;
-    private Notificateur notificateur;
     private PrescriptionService service;
 
     private final Utilisateur medecin = medecin(7);
@@ -85,11 +86,10 @@ class PrescriptionServiceTest {
         referentiel = mock(ReferentielPort.class);
         habilitations = mock(HabilitationPort.class);
         evenements = mock(EvenementsPort.class);
-        notificateur = mock(Notificateur.class);
         TransactionalOperator transaction = mock(TransactionalOperator.class);
         when(transaction.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
         service = new PrescriptionService(prescriptions, ordonnancesPapier, partages, engagements, utilisateurs, pharmacies, referentiel,
-                habilitations, evenements, notificateur, transaction);
+                habilitations, evenements, transaction);
 
         when(prescriptions.findById(any(UUID.class))).thenReturn(Mono.empty());
         when(prescriptions.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
@@ -105,8 +105,6 @@ class PrescriptionServiceTest {
         when(pharmacies.findAllById(any())).thenReturn(Flux.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(pharmacies.findById(anyLong())).thenAnswer(inv -> Mono.just(
                 pharmacie(inv.getArgument(0), StatutPharmacie.VALIDEE)));
-        when(notificateur.notifier(anyLong(), any(), any())).thenReturn(Mono.empty());
-        when(notificateur.notifierPharmacie(anyLong(), any(), any())).thenReturn(Mono.empty());
         when(evenements.publier(any())).thenReturn(Mono.empty());
     }
 
@@ -209,8 +207,9 @@ class PrescriptionServiceTest {
         PrescriptionDetaillee d = service.emettre(p.getId(), medecin, 0L, null).block();
 
         assertThat(d.prescription().getCode()).endsWith("-000042");
-        verify(notificateur).notifier(eq(1L), eq(TypeNotification.ORDONNANCE),
-                argThat((String m) -> m.contains(d.prescription().getCode()) && !m.contains("Amoxicilline")));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(1), TypeNotification.ORDONNANCE,
+                d.prescription().getCode())));
+        verify(evenements, never()).publier(argThat(Notifie.texte("Amoxicilline")));
     }
 
     @Test
@@ -253,10 +252,11 @@ class PrescriptionServiceTest {
         service.annuler(p.getId(), medecin, 3L, "Erreur de dosage").block();
 
         assertThat(partage.getStatut()).isEqualTo(StatutPartage.TERMINE);
-        ArgumentCaptor<Object> evenement = ArgumentCaptor.forClass(Object.class);
+        ArgumentCaptor<Evenement> evenement = ArgumentCaptor.forClass(Evenement.class);
         verify(evenements).publier(evenement.capture());
-        assertThat(evenement.getValue()).isEqualTo(new PrescriptionCloturee(p.getId(), StatutPrescription.ANNULEE, 10L));
-        verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.ORDONNANCE), contains("annulée"));
+        assertThat(evenement.getValue()).isEqualTo(new PrescriptionCloturee(p.getId(), StatutPrescription.ANNULEE, 10L,
+                p.getCode(), p.getPatientId()));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.ORDONNANCE, "annulée")));
     }
 
     @Test
@@ -270,7 +270,8 @@ class PrescriptionServiceTest {
 
         assertThat(service.expirerEchues().block()).isEqualTo(1L);
         assertThat(ok.getStatut()).isEqualTo(StatutPrescription.EXPIREE);
-        verify(evenements).publier(new PrescriptionCloturee(ok.getId(), StatutPrescription.EXPIREE, null));
+        verify(evenements).publier(new PrescriptionCloturee(ok.getId(), StatutPrescription.EXPIREE, null, ok.getCode(),
+                ok.getPatientId()));
     }
 
     // ------------------------------------------------------------------ PAR-01 à PAR-03
@@ -307,7 +308,7 @@ class PrescriptionServiceTest {
 
         assertThat(actif.getStatut()).isEqualTo(StatutPartage.REVOQUE);
         verify(partages).save(argThat(partage -> partage.estActif() && partage.getPharmacieId() == 11L));
-        verify(notificateur).notifierPharmacie(eq(11L), eq(TypeNotification.ORDONNANCE), contains("transmise"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(11), TypeNotification.ORDONNANCE, "transmise")));
     }
 
     @Test
@@ -353,7 +354,7 @@ class PrescriptionServiceTest {
         service.delivrer(p.getId(), 100L, 10L, 2).block();
 
         assertThat(partage.getStatut()).isEqualTo(StatutPartage.TERMINE);
-        verify(notificateur).notifier(eq(7L), eq(TypeNotification.ORDONNANCE), contains("entièrement délivrée"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(7), TypeNotification.ORDONNANCE, "entièrement délivrée")));
     }
 
     @Test
@@ -392,7 +393,8 @@ class PrescriptionServiceTest {
         var ordre = org.mockito.Mockito.inOrder(prescriptions);
         ordre.verify(prescriptions).save(argThat(x -> x.getId().equals(nouvelle.getId())));
         ordre.verify(prescriptions).save(argThat(x -> x.getId().equals(p.getId())));
-        verify(evenements).publier(new PrescriptionCloturee(p.getId(), StatutPrescription.REMPLACEE, 10L));
+        verify(evenements).publier(new PrescriptionCloturee(p.getId(), StatutPrescription.REMPLACEE, 10L, p.getCode(),
+                p.getPatientId()));
     }
 
     @Test
@@ -446,7 +448,8 @@ class PrescriptionServiceTest {
         assertThat(p.mention()).isEqualTo(Prescription.MENTION_NUMERISEE);
         verify(partages).save(argThat(x -> x.getPharmacieId().equals(10L) && x.getPrescriptionId().equals(p.getId())
                 && x.getStatut() == StatutPartage.ACTIF));
-        verify(notificateur).notifier(eq(1L), eq(TypeNotification.ORDONNANCE), argThat(m -> !m.contains("Amoxicilline")));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(1), TypeNotification.ORDONNANCE, "transcrite")));
+        verify(evenements, never()).publier(argThat(Notifie.texte("Amoxicilline")));
     }
 
     @Test
@@ -489,6 +492,6 @@ class PrescriptionServiceTest {
         service.delivrer(p.getId(), 100L, 10L, 2).block();
 
         assertThat(partage.getStatut()).isEqualTo(StatutPartage.TERMINE);
-        verify(notificateur, never()).notifier(any(), any(), any());
+        verify(evenements, never()).publier(argThat(Notifie.versGenre(Cible.Compte.class)));
     }
 }

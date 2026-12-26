@@ -714,25 +714,36 @@ la réponse en `blob()` puis l'ouvrir avec `URL.createObjectURL`.
 
 ## 6. Notifications `/api/notifications`
 
+Détail et règles : section 14 (bloc 5).
+
 | Méthode | Route | Accès | Rôle |
 |---|---|---|---|
-| GET | `/api/notifications/me` | Connecté | Mes notifications, les plus récentes d'abord |
+| GET | `/api/notifications/me?nonLues=&page=&taille=` | Connecté | Page de notifications, les plus récentes d'abord |
 | GET | `/api/notifications/me/non-lues` | Connecté | Nombre de non lues : `{ "count": 3 }` |
-| PATCH | `/api/notifications/{id}/lue` | Connecté | Marquer une notification lue : `{ "success": true }` |
+| PATCH | `/api/notifications/{id}/lue` | Connecté | Marquer lue : `{ "success": true }` (aussi si déjà lue ; 404 si elle n'est pas à vous) |
 | PATCH | `/api/notifications/me/lues` | Connecté | Tout marquer lu : `{ "success": true, "count": 3 }` |
+| GET | `/api/notifications/flux` | Connecté | Temps réel (SSE) |
 
 ```json
 {
-  "id": 12,
-  "message": "Votre réservation de Paracétamol a été validée.",
-  "type": "RESERVATION",
-  "dateEnvoi": "2026-12-11T22:14:03",
-  "estLue": false,
-  "destinataireId": 1
+  "contenu": [
+    {
+      "id": 12,
+      "message": "Votre réservation n°42 est acceptée (à retirer avant le 15/01/2027).",
+      "type": "RESERVATION",
+      "dateEnvoi": "2026-12-11T22:14:03",
+      "estLue": false
+    }
+  ],
+  "page": 0, "taille": 20, "total": 1, "pages": 1
 }
 ```
 
-`type` : `RESERVATION`, `ORDONNANCE`, `RUPTURE_STOCK`, `DISPONIBILITE`, `COMPTE`, `ADMIN`.
+`type` : `RESERVATION`, `ORDONNANCE`, `RUPTURE_STOCK`, `DISPONIBILITE`, `COMPTE`, `ADMIN`, `MESSAGE`.
+`id` est un nombre en mode local, une chaîne si les notifications passent par le Kernel.
+
+> **Changement** : `GET /me` renvoie désormais une page (`contenu[]`) au lieu d'un tableau, et le
+> champ `destinataireId` disparaît (c'est toujours l'utilisateur connecté).
 
 ---
 
@@ -740,15 +751,9 @@ la réponse en `blob()` puis l'ouvrir avec `URL.createObjectURL`.
 
 ### GET `/api/admin/stats` (admin)
 
-```json
-{
-  "patients": 4,
-  "pharmaciens": 2,
-  "pharmacies": { "total": 5, "enAttente": 1, "validees": 4, "suspendues": 0, "rejetees": 0 },
-  "searches30d": 37,
-  "reservations30d": 9
-}
-```
+Chiffres agrégés et anonymes (ADM-01) : voir la section 16 (seuil d'anonymat, `masques`,
+`plusRecherches30j`). Les clés `patients`, `pharmaciens`, `pharmacies`, `searches30d` et
+`reservations30d` sont conservées, mais un compteur de 1 à 4 vaut désormais `null`.
 
 ---
 
@@ -1257,19 +1262,47 @@ Sans route :
 
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/notifications/me?nonLues=&page=` | Connecté | + pagination et filtre | NOT-02 | **à modifier** |
-| GET | `/api/notifications/me/non-lues` | Connecté | { count } | NOT-02 | existe |
-| PATCH | `/api/notifications/{id}/lue` | Connecté |  | NOT-02 | existe |
-| PATCH | `/api/notifications/me/lues` | Connecté |  | NOT-02 | existe |
-| GET | `/api/notifications/flux` | Connecté | SSE (text/event-stream) | NOT-03 | nouvelle |
-| GET | `/api/alertes` | Patient |  | NOT-04 | nouvelle |
-| POST | `/api/alertes` | Patient | { referentielId, lat, lon, rayon } | NOT-04 | nouvelle |
-| DELETE | `/api/alertes/{id}` | Patient |  | NOT-04 | nouvelle |
-| GET | `/api/reservations/{id}/messages` | Patient, Officine |  | MSG-01 | nouvelle |
-| POST | `/api/reservations/{id}/messages` | Patient, Officine | { texte } | MSG-01 | nouvelle |
+| GET | `/api/notifications/me?nonLues=&page=&taille=` | Connecté | page `{ contenu[], page, taille, total, pages }` | NOT-02 | livrée |
+| GET | `/api/notifications/me/non-lues` | Connecté | `{ count }` | NOT-02 | livrée |
+| PATCH | `/api/notifications/{id}/lue` | Connecté | idempotent ; 404 si elle n'est pas à vous | NOT-02 | livrée |
+| PATCH | `/api/notifications/me/lues` | Connecté | `{ success, count }` | NOT-02 | livrée |
+| GET | `/api/notifications/flux` | Connecté | SSE (text/event-stream) | NOT-03 | livrée |
+| GET | `/api/alertes` | Patient | mes alertes (statut ACTIVE, DECLENCHEE, EXPIREE) | NOT-04 | livrée |
+| POST | `/api/alertes` | Patient | `{ medicamentId }` ou `{ denomination, dosage, forme }`, + `{ lat, lon, rayonKm }` | NOT-04 | livrée |
+| DELETE | `/api/alertes/{id}` | Patient | 404 si elle n'est pas à vous | NOT-04 | livrée |
+| GET | `/api/reservations/{id}/messages` | Patient, Officine (participants) | `{ messages[], ouverte }` | MSG-01 | livrée |
+| POST | `/api/reservations/{id}/messages` | Patient, Officine (participants) | `{ texte }` (1 000 caractères au plus) | MSG-01 | livrée |
 
-Sans route : 
-- NOT-01 : Pas de route : événements internes publiés par les autres blocs.
+### Règles livrées
+
+- **NOT-01, événements** : les autres blocs ne notifient jamais eux-mêmes. Ils publient un événement
+  (catalogue : `domain/model/evenement/Evenements.java`) **dans la transaction de l'action** (table
+  `evenement_sortant`, « outbox »). Si l'action est annulée, l'événement l'est aussi. Une tâche le
+  distribue toutes les 2 s ; en cas d'échec (Kernel injoignable), nouvel essai après 5 s, 10 s,
+  20 s… (au plus 1 h), abandon après 10 essais.
+- **Messages neutres** (`MessagesNeutres`) : un numéro ou un code, jamais le nom d'un médicament, un
+  diagnostic ni le motif d'un refus de soins (le patient le lit dans la réservation ou l'ordonnance).
+  Un compte n'est prévenu qu'une fois par événement, et un événement rejoué ne crée pas de doublon.
+- **Destinataires** : « officine » = titulaire + personnel actif de cette officine seulement ;
+  le prescripteur apprend seulement qu'une ordonnance est « entièrement délivrée ».
+- **NOT-02, source** : table locale par défaut. Avec `NOTIFICATIONS_KERNEL_ENABLED=true` (et
+  `KERNEL_API_KEY`), le dépôt et la boîte passent par le Kernel NOTIFICATION (`/deliveries`,
+  `/inbox`). Le format de ces appels **n'est pas encore vérifié** (la description de l'API du Kernel
+  exige la clé) : ne pas activer avant cette vérification.
+- **NOT-03, temps réel** : chaque événement SSE `notification` porte `{ type, date }`, **sans le
+  message** ; le client relit `GET /me`. Un commentaire `ping` part toutes les 25 s. À la
+  reconnexion, relire `GET /me` (un signal peut se perdre). Le jeton passe dans l'en-tête
+  `Authorization` : utiliser un client SSE fondé sur `fetch` (`EventSource` ne permet pas d'en-tête).
+- **NOT-04, alertes** : produit désigné par sa clé normalisée (dénomination, dosage, forme), rayon de
+  5 km par défaut (20 au plus), zone au Cameroun, 30 jours, 20 alertes actives au plus, pas de
+  doublon (409). Déclenchée quand le disponible d'une offre active, publiée et délivrable d'une
+  officine validée repasse de 0 à au moins 1 (mouvement de stock) dans la zone : une seule
+  notification (`DISPONIBILITE`), aucune réservation créée.
+- **MSG-01, messages** : visibles du patient de la réservation et du personnel de son officine
+  seulement (ni l'administrateur ni une autre officine : 404). Texte seul. L'autre partie reçoit une
+  notification `MESSAGE` sans le texte. Fermeture 30 jours après la fin (409 ensuite) ; **provisoire** :
+  la fin est approchée par la date limite de retrait, en attendant la date de clôture du nouveau
+  modèle de réservation (bloc 4).
 
 ## 15. Bloc 6 · Traçabilité et socle technique
 
@@ -1295,16 +1328,83 @@ Sans route :
 
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/admin/stats` | Admin | + seuil d'anonymat de 5 | ADM-01 | **à modifier** |
-| GET | `/api/patients/me/export` | Patient | JSON | CNF-01 | nouvelle |
-| POST | `/api/patients/me/effacement` | Patient |  | CNF-02 | nouvelle |
-| GET | `/api/admin/effacements` | Admin |  | CNF-02 | nouvelle |
-| POST | `/api/admin/effacements/{id}/decider` | Admin | { decision, motif } | CNF-02 | nouvelle |
-| GET | `/api/officine/exports/stock.csv` | Titulaire |  | CNF-03 | nouvelle |
-| GET | `/api/officine/exports/recus.csv?du=&au=` | Titulaire |  | CNF-03 | nouvelle |
-| POST | `/api/signalements` | Patient | { pharmacieId, type, offreId?, message } | SIG-01 | nouvelle |
-| GET | `/api/officine/signalements` | Officine |  | SIG-01 | nouvelle |
-| POST | `/api/officine/signalements/{id}/traiter` | Officine | { reponse } | SIG-01 | nouvelle |
+| GET | `/api/admin/stats` | Admin | chiffres agrégés, seuil d'anonymat de 5 | ADM-01 | livrée |
+| GET | `/api/patients/me/export` | Patient | JSON téléchargeable (`Content-Disposition: attachment`) | CNF-01 | livrée |
+| POST | `/api/patients/me/effacement` | Patient | `{ motif? }` ; 409 si une demande est déjà en attente | CNF-02 | livrée |
+| GET | `/api/patients/me/effacements` | Patient | ses demandes et le motif de la décision | CNF-02 | livrée (ajoutée) |
+| GET | `/api/admin/effacements?statut=&page=&taille=` | Admin | page, les plus anciennes d'abord | CNF-02 | livrée |
+| POST | `/api/admin/effacements/{id}/decider` | Admin | `{ decision: ACCEPTER\|REFUSER, motif }` ; 409 si déjà décidée | CNF-02 | livrée |
+| GET | `/api/officine/exports/stock.csv` | Titulaire | CSV de l'officine du contexte actif | CNF-03 | livrée |
+| GET | `/api/officine/exports/recus.csv?du=&au=` | Titulaire | dates `AAAA-MM-JJ`, incluses ; en-tête seul tant que le bloc 4 n'émet pas de reçus | CNF-03 | livrée |
+| POST | `/api/signalements` | Patient | `{ pharmacieId, type: PRIX\|STOCK\|HORAIRES, offreId?, message }` | SIG-01 | livrée |
+| GET | `/api/signalements/me` | Patient | ses signalements et les réponses | SIG-01 | livrée (ajoutée) |
+| GET | `/api/officine/signalements?statut=&page=&taille=` | Officine (titulaire, préparateur) | page, sans l'identité du patient | SIG-01 | livrée |
+| POST | `/api/officine/signalements/{id}/traiter` | Officine (titulaire, préparateur) | `{ reponse }` ; 404 autre officine, 409 déjà traité | SIG-01 | livrée |
+
+### Règles livrées
+
+- **ADM-01, seuil d'anonymat** : tout compteur de 1 à 4 vaut `null` et son nom figure dans
+  `masques` (ex. `"pharmacies.validees"`) ; 0 reste affiché. Les sous-tableaux par statut suivent la
+  même règle. `plusRecherches30j` : les 10 termes (sans accents ni majuscules) cherchés par **au
+  moins 5 comptes différents** sur 30 jours ; les visiteurs non connectés ne comptent pas, faute de
+  savoir combien de personnes ils sont.
+
+  ```json
+  {
+    "patients": 120, "pharmaciens": 14, "medecins": null,
+    "pharmacies": { "total": 18, "enAttente": null, "validees": 15, "suspendues": null, "rejetees": 0 },
+    "searches30d": 1840, "reservations30d": 96,
+    "ordonnances": { "EMISE": 40, "ANNULEE": null, "EXPIREE": 6, "REMPLACEE": null },
+    "ordonnancesPapier": { "EN_ATTENTE": 7, "VALIDEE": 22 },
+    "reservations": { "EN_ATTENTE": 9, "VALIDE": 31, "RETIREE": 50 },
+    "plusRecherches30j": [ { "terme": "paracetamol", "personnes": 64, "recherches": 210 } ],
+    "seuilAnonymat": 5,
+    "masques": ["medecins", "pharmacies.enAttente", "pharmacies.suspendues", "ordonnances.ANNULEE", "ordonnances.REMPLACEE"]
+  }
+  ```
+
+  Les brouillons d'ordonnance ne sont pas comptés. **À prévenir côté frontend** : un compteur peut
+  désormais valoir `null` (afficher « < 5 »).
+- **CNF-01, export** : `{ format: 1, genereLe, profil, ordonnances[], ordonnancesPapier[],
+  reservations[] (avec leurs messages), alertes[], signalements[], demandesEffacement[],
+  notifications[], recus[] }`. Les données sont relues par les cas d'usage des autres blocs avec le
+  patient comme acteur : il ne reçoit que ce qu'il voit déjà (pas les brouillons des médecins, pas le
+  fichier d'une ordonnance papier, à télécharger par sa route). `recus` est vide tant que le bloc 4
+  n'émet pas de reçus.
+- **CNF-02, effacement** : décision motivée (motif obligatoire, 1 000 caractères au plus). Refusée :
+  le patient reçoit une notification neutre et lit le motif dans `GET /api/patients/me/effacements`.
+  Acceptée, en **une seule transaction** :
+  - compte anonymisé : nom « Patient supprimé », prénom, téléphone et date de naissance effacés,
+    email remplacé par `efface-{id}@anonyme.invalid`, contexte actif effacé ;
+  - supprimés : alertes de disponibilité, notifications ;
+  - détachées du compte : recherches (gardées pour les statistiques anonymes) ;
+  - texte remplacé : messages écrits par le patient, signalements ;
+  - **conservés** (traçabilité pharmaceutique) : ordonnances électroniques et papier, partages,
+    réservations et, plus tard, reçus. Ils restent rattachés au compte anonymisé.
+
+  Le compte garde son lien au compte Yowyob : il ne peut ni se réinscrire avec un profil neuf ni
+  agir (plus aucun rôle ; toute route, `/api/auth/me` compris, répond 403 « Ce compte a été
+  supprimé… »). **Le compte Yowyob lui-même n'est pas supprimé** : l'API du Kernel ne le permet pas
+  encore ; à ajouter quand elle le permettra. Aucune notification n'est envoyée à l'acceptation, le
+  compte ne pouvant plus se connecter.
+- **CNF-03, exports CSV** : séparateur `;`, UTF-8 avec BOM (Excel), fin de ligne CRLF. Une cellule
+  commençant par `= + - @` est préfixée d'une apostrophe (injection de formule). Toujours l'officine
+  du contexte actif : aucun paramètre ne permet d'en viser une autre, aucun export global. Le
+  préparateur n'exporte pas (403).
+  - `stock.csv` : `medicamentId;denomination;dosage;forme;physique;bloque;disponible;seuilAlerte;prixXaf;publiee;delivrable;active;majLe`.
+  - `recus.csv` : `numero;emisLe;reservationId;produit;quantite;prixUnitaireXaf;montantXaf`, sans
+    l'identité du patient. Les reçus viennent de `RecusPort` : le bloc 4 en fournit l'implémentation
+    (et supprime `adapter/out/recus/RecusEnAttenteAdapter`) sans toucher au bloc 7.
+- **SIG-01, signalements** : l'officine doit être validée et l'offre éventuelle (`offreId` = id
+  public de l'offre, c'est-à-dire du médicament de son catalogue) lui appartenir, sinon 404. Message
+  et réponse : 1 000 caractères au plus. L'officine ne reçoit **jamais** l'identité du patient (ni
+  dans la liste, ni dans la notification). Notifications neutres de type `SIGNALEMENT` : à
+  l'officine pour un nouveau signalement, au patient quand l'officine a répondu. Deux réponses
+  simultanées : une seule est enregistrée (409 pour l'autre).
+- **Nouvelles notifications** : `EffacementDemande` (admins, `ADMIN`), `EffacementRefuse` (patient,
+  `COMPTE`), `SignalementRecu` (officine) et `SignalementTraite` (patient), de type `SIGNALEMENT`.
+- Collection Postman : `docs/postman/bloc7-administration.postman_collection.json` ; scénario
+  complet : `node scripts/e2e-bloc7.mjs`.
 
 ## 17. Routes actuelles qui seront remplacées
 

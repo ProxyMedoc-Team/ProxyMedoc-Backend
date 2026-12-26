@@ -459,6 +459,24 @@ charges ; **P3** = si le temps le permet. Colonne « Existant » : état dans le
 seulement, R057), stock sous le seuil (officine), habilitation ou agrément décidé (intéressé),
 alerte de disponibilité (patient).
 
+**Mise en œuvre (décembre 2026).**
+
+- Les événements sont enregistrés dans la transaction de l'action (table `evenement_sortant`, outbox),
+  puis distribués après validation (recommandation 8 de la revue) ; catalogue unique dans
+  `domain/model/evenement/Evenements.java`, textes dans `MessagesNeutres`.
+- Notifications : le Kernel fait foi quand `NOTIFICATIONS_KERNEL_ENABLED=true` ; sinon, table locale
+  (développement, et en attendant la clé).
+- **Contrat Kernel à vérifier (préalable à l'activation).** `GET /api/kernel/openapi` répond 401 sans
+  clé : les corps de `POST /api/notifications/deliveries`, `GET /inbox`, `POST /inbox/{id}/read` et
+  `POST /api/realtime/tickets` sont supposés (voir `KernelNotificationsAdapter`). À relever avec la
+  clé : identifiant du destinataire (a priori le `sub` du compte), pagination et filtre « non lues »
+  de la boîte, compteur, jeton de l'utilisateur ou clé de l'application pour lire la boîte, clé
+  d'idempotence du dépôt.
+- Temps réel : SSE local (`/api/notifications/flux`, une instance) ; `realtime/tickets` reste une
+  alternative.
+- MSG-01 : la fermeture à 30 jours utilise provisoirement la date limite de retrait, faute de date
+  de clôture sur la réservation (à reprendre avec le nouveau modèle du bloc 4).
+
 ### 8.9 Module Audit et traçabilité (AUD)
 
 | ID | Fonctionnalité | Prio | Existant |

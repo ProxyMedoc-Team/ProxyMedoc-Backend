@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
+import com.yowyob.proxymedoc.domain.model.evenement.Cible;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -39,14 +42,15 @@ class PersonnelServiceTest {
     private final MembreOfficineRepositoryPort membres = mock(MembreOfficineRepositoryPort.class);
     private final UtilisateurRepositoryPort utilisateurs = mock(UtilisateurRepositoryPort.class);
     private final PharmacieRepositoryPort pharmacies = mock(PharmacieRepositoryPort.class);
-    private final Notificateur notificateur = mock(Notificateur.class);
-    private final PersonnelService service = new PersonnelService(membres, utilisateurs, pharmacies, notificateur);
+    private final EvenementsPort evenements = mock(EvenementsPort.class);
+    private final PersonnelService service = new PersonnelService(membres, utilisateurs, pharmacies, evenements);
 
     private final Utilisateur titulaire = Fixtures.pharmacien(2, 10L);
     private final Utilisateur invite = Fixtures.patient(5);
 
     @BeforeEach
     void setUp() {
+        when(evenements.publier(any())).thenReturn(Mono.empty());
         when(pharmacies.findById(10L)).thenReturn(Mono.just(Fixtures.pharmacie(10, StatutPharmacie.VALIDEE)));
         when(pharmacies.findAllById(any())).thenReturn(Flux.just(Fixtures.pharmacie(10, StatutPharmacie.VALIDEE)));
         when(utilisateurs.findByEmail(any())).thenReturn(Mono.empty());
@@ -57,8 +61,6 @@ class PersonnelServiceTest {
             m.setId(30L);
             return Mono.just(m);
         });
-        when(notificateur.notifier(any(), any(), any())).thenReturn(Mono.empty());
-        when(notificateur.notifierPharmacie(any(), any(), any())).thenReturn(Mono.empty());
     }
 
     private MembreOfficine invitation(StatutMembre statut) {
@@ -79,7 +81,7 @@ class PersonnelServiceTest {
         verify(membres).save(saved.capture());
         assertThat(saved.getValue().getEmail()).isEqualTo("patient5@test.cm");
         assertThat(saved.getValue().getInvitePar()).isEqualTo(2L);
-        verify(notificateur).notifier(eq(5L), eq(TypeNotification.COMPTE), contains("préparateur"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(5), TypeNotification.COMPTE, "préparateur")));
     }
 
     @Test
@@ -87,7 +89,7 @@ class PersonnelServiceTest {
         var membre = service.inviter(titulaire, "nouveau@test.cm", "TITULAIRE").block();
         assertThat(membre.compte()).isNull();
         assertThat(membre.role()).isEqualTo(RoleOfficine.TITULAIRE);
-        verify(notificateur, never()).notifier(any(), any(), any());
+        verify(evenements, never()).publier(argThat(Notifie.versGenre(Cible.Compte.class)));
     }
 
     @Test
@@ -149,7 +151,7 @@ class PersonnelServiceTest {
         when(membres.changerStatut(eq(30L), eq(StatutMembre.ACTIF), eq(StatutMembre.RETIRE), any(), eq(2L), any()))
                 .thenReturn(Mono.just(true));
         service.retirer(titulaire, 30L).block();
-        verify(notificateur).notifier(eq(5L), eq(TypeNotification.COMPTE), contains("ne faites plus partie"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(5), TypeNotification.COMPTE, "ne faites plus partie")));
 
         when(membres.findById(31L)).thenReturn(Mono.just(invitation(StatutMembre.INVITE)));
         when(membres.changerStatut(eq(30L), eq(StatutMembre.INVITE), eq(StatutMembre.ANNULE), any(), eq(2L), any()))
@@ -169,7 +171,7 @@ class PersonnelServiceTest {
         var inv = service.accepter(invite, 30L).block();
         assertThat(inv.membre().getStatut()).isEqualTo(StatutMembre.ACTIF);
         assertThat(inv.pharmacieNom()).isNotBlank();
-        verify(notificateur).notifierPharmacie(eq(10L), eq(TypeNotification.COMPTE), contains("a rejoint"));
+        verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.COMPTE, "a rejoint")));
     }
 
     @Test

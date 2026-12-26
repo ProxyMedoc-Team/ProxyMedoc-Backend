@@ -110,6 +110,18 @@ En pratique, les lots B, C et D ne peuvent donc pas avancer chacun de leur côt�
 
 Le bloc 3 n'a pas de P3.
 
+**Bloc 7 complet**, sauf les reçus (bloc 4 non livré), sur `feature/bloc-7-administration` :
+- **ADM-01** : tableau de bord agrégé ; tout chiffre de 1 à 4 est masqué, un terme recherché n'apparaît que s'il a été cherché par au moins 5 comptes.
+- **CNF-01** : export JSON du patient, relu par les cas d'usage des autres blocs avec le patient comme acteur.
+- **CNF-02** : effacement à décision motivée. Accepté, il anonymise le compte en une transaction et garde ordonnances et réservations.
+- **CNF-03** : exports CSV du stock et des reçus pour le titulaire, protégés contre l'injection de formules.
+- **SIG-01** : signalements traités par l'officine sans qu'elle connaisse l'identité du patient.
+- **Reçus** : ils passent par `RecusPort`. Le bloc 4 fournira l'implémentation, sans retoucher le bloc 7.
+
+Restent ouverts :
+- **AUD-02 et CNF-02** (§2) : le journal d'audit du bloc 6 n'existe pas encore. Il devra pseudonymiser l'auteur, ou justifier sa conservation, pour rester compatible avec l'effacement.
+- **Compte Yowyob** : l'effacement ne supprime pas le compte, faute de route dans le Kernel. Il le rend seulement inutilisable dans ProxyMédoc.
+
 ---
 
 ## 5. Calendrier

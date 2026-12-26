@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.reactive.TransactionalOperator;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.ReservationsUseCase;
 import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
@@ -22,8 +23,8 @@ import com.yowyob.proxymedoc.domain.model.Reservation;
 import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.StatutReservation;
 import com.yowyob.proxymedoc.domain.model.Stock;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.ReservationChangee;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -37,19 +38,19 @@ public class ReservationService implements ReservationsUseCase {
     private final PharmacieRepositoryPort pharmacies;
     private final StockRepositoryPort stocks;
     private final UtilisateurRepositoryPort utilisateurs;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
     private final TransactionalOperator transaction;
 
     public ReservationService(ReservationRepositoryPort reservations, MedicamentRepositoryPort medicaments,
                               PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks,
-                              UtilisateurRepositoryPort utilisateurs, Notificateur notificateur,
+                              UtilisateurRepositoryPort utilisateurs, EvenementsPort evenements,
                               TransactionalOperator transaction) {
         this.reservations = reservations;
         this.medicaments = medicaments;
         this.pharmacies = pharmacies;
         this.stocks = stocks;
         this.utilisateurs = utilisateurs;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
         this.transaction = transaction;
     }
 
@@ -78,11 +79,7 @@ public class ReservationService implements ReservationsUseCase {
                             return stocks.bloquer(medicamentId, pharmacieId, reservation.getQuantite())
                                     .flatMap(bloque -> bloque
                                             ? reservations.save(reservation)
-                                                    .flatMap(saved -> notificateur.notifierPharmacie(pharmacieId,
-                                                                    TypeNotification.RESERVATION,
-                                                                    "Nouvelle réservation n°" + saved.getId()
-                                                                            + " (à retirer avant le "
-                                                                            + saved.getDateExpiration() + ")")
+                                                    .flatMap(saved -> evenements.publier(changement(saved))
                                                             .thenReturn(new ReservationDetaillee(saved,
                                                                     t.getT1().getDenomination(), t.getT2().getNom(),
                                                                     patient.nomAffiche())))
@@ -117,10 +114,11 @@ public class ReservationService implements ReservationsUseCase {
                     StatutReservation ancien = r.getStatut();
                     r.changerStatut(user, statut, motif);
                     return reservations.save(r)
-                            .flatMap(saved -> majStock(saved, ancien).thenReturn(saved));
+                            .flatMap(saved -> majStock(saved, ancien)
+                                    .then(evenements.publier(changement(saved)))
+                                    .thenReturn(saved));
                 })
-                .flatMap(saved -> detailler(List.of(saved)).single())
-                .flatMap(d -> notifierChangement(d).thenReturn(d));
+                .flatMap(saved -> detailler(List.of(saved)).single());
     }
 
     /**
@@ -148,21 +146,12 @@ public class ReservationService implements ReservationsUseCase {
     }
 
     /**
-     * Messages neutres (NOT-01) : jamais de nom de médicament ni de quantité, la notification
-     * pouvant s'afficher sur un écran verrouillé. Le détail se lit dans la réservation.
+     * NOT-01 : événement publié dans la transaction de l'action ; le bloc 5 choisit qui prévenir,
+     * avec un message neutre (ni médicament, ni quantité, ni motif de refus).
      */
-    private Mono<Void> notifierChangement(ReservationDetaillee d) {
-        Reservation r = d.reservation();
-        String pharmacie = d.pharmacieNom() != null ? d.pharmacieNom() : "la pharmacie";
-        return switch (r.getStatut()) {
-            case VALIDE -> notificateur.notifier(r.getPatientId(), TypeNotification.RESERVATION,
-                    "Votre réservation n°" + r.getId() + " est confirmée par " + pharmacie + " (jusqu'au " + r.getDateExpiration() + ")");
-            case REFUSEE -> notificateur.notifier(r.getPatientId(), TypeNotification.RESERVATION,
-                    "Votre réservation n°" + r.getId() + " a été refusée par " + pharmacie + " : " + r.getMotifRefus());
-            case ANNULEE -> notificateur.notifierPharmacie(r.getPharmacieId(), TypeNotification.RESERVATION,
-                    "La réservation n°" + r.getId() + " a été annulée par le patient");
-            default -> Mono.empty();
-        };
+    private static ReservationChangee changement(Reservation r) {
+        return new ReservationChangee(r.getId(), r.getPatientId(), r.getPharmacieId(), r.getStatut(),
+                r.getDateExpiration());
     }
 
     /**
@@ -176,14 +165,12 @@ public class ReservationService implements ReservationsUseCase {
                 .filter(r -> r.expirerSiDepassee(aujourdHui))
                 .concatMap(r -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r))
                         .then(reservations.save(r))
+                        .flatMap(saved -> evenements.publier(changement(saved)).thenReturn(saved))
                         .as(transaction::transactional)
                         .onErrorResume(e -> {
                             LOGGER.warn("Expiration de la réservation n°{} reportée : {}", r.getId(), e.getMessage());
                             return Mono.empty();
                         }))
-                .concatMap(r -> notificateur.notifier(r.getPatientId(), TypeNotification.RESERVATION,
-                                "Votre réservation n°" + r.getId() + " a expiré le " + r.getDateExpiration())
-                        .thenReturn(r))
                 .count();
     }
 

@@ -90,10 +90,12 @@ public class ConvertisseurJetons implements Converter<Jwt, Mono<AbstractAuthenti
 
     /**
      * Rôle du contexte actif (IDN-08) ; dans une officine, s'y ajoute le rôle dans l'officine
-     * (ROLE_TITULAIRE ou ROLE_PREPARATEUR, IDN-06) pour les routes réservées au titulaire.
+     * (ROLE_TITULAIRE ou ROLE_PREPARATEUR, IDN-06) pour les routes réservées au titulaire. Un
+     * compte anonymisé (CNF-02) n'en a aucun.
      */
     public static List<SimpleGrantedAuthority> autorites(Utilisateur u) {
-        if (u == null || u.getRole() == null) {
+        // CNF-02 : un compte anonymisé n'a plus aucun rôle.
+        if (u == null || u.getRole() == null || u.estAnonymise()) {
             return List.of();
         }
         SimpleGrantedAuthority role = new SimpleGrantedAuthority("ROLE_" + u.getRole().name());

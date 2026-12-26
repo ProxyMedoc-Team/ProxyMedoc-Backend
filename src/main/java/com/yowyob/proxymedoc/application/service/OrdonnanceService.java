@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase;
 import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
@@ -26,8 +27,8 @@ import com.yowyob.proxymedoc.domain.service.Empreinte;
 import com.yowyob.proxymedoc.domain.model.Role;
 import com.yowyob.proxymedoc.domain.model.StatutOrdonnance;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
-import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
+import com.yowyob.proxymedoc.domain.model.evenement.Evenements.OrdonnancePapierChangee;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -39,17 +40,17 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     private final PharmacieRepositoryPort pharmacies;
     private final UtilisateurRepositoryPort utilisateurs;
     private final StockageFichiersPort fichiers;
-    private final Notificateur notificateur;
+    private final EvenementsPort evenements;
     private final PrescriptionRepositoryPort transcriptions;
 
     public OrdonnanceService(OrdonnanceRepositoryPort ordonnances, PharmacieRepositoryPort pharmacies,
                              UtilisateurRepositoryPort utilisateurs, StockageFichiersPort fichiers,
-                             Notificateur notificateur, PrescriptionRepositoryPort transcriptions) {
+                             EvenementsPort evenements, PrescriptionRepositoryPort transcriptions) {
         this.ordonnances = ordonnances;
         this.pharmacies = pharmacies;
         this.utilisateurs = utilisateurs;
         this.fichiers = fichiers;
-        this.notificateur = notificateur;
+        this.evenements = evenements;
         this.transcriptions = transcriptions;
     }
 
@@ -74,8 +75,7 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                             .flatMap(doublon -> fichiers.stocker(fichier, "ordonnances", "fichiers", TypeFichier.ORDONNANCE)
                                     .flatMap(url -> ordonnances.save(Ordonnance.envoyer(patient.getId(), pharmacieId,
                                             url, empreinte, doublon))))
-                            .flatMap(saved -> notificateur.notifierPharmacie(pharmacieId, TypeNotification.ORDONNANCE,
-                                            "Nouvelle ordonnance papier n°" + saved.getId() + " reçue")
+                            .flatMap(saved -> evenements.publier(changement(saved))
                                     .thenReturn(new OrdonnanceDetaillee(saved, patient.nomAffiche(), pharmacie.getNom(), null)));
                 });
     }
@@ -115,8 +115,8 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                     o.changerStatut(user, statut, commentaire);
                     return ordonnances.save(o);
                 })
-                .flatMap(saved -> detailler(List.of(saved)).single())
-                .flatMap(d -> notifierChangement(d).thenReturn(d));
+                .flatMap(saved -> evenements.publier(changement(saved)).thenReturn(saved))
+                .flatMap(saved -> detailler(List.of(saved)).single());
     }
 
     @Override
@@ -134,20 +134,9 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                 .flatMap(saved -> detailler(List.of(saved)).single());
     }
 
-    private Mono<Void> notifierChangement(OrdonnanceDetaillee d) {
-        Ordonnance o = d.ordonnance();
-        String pharmacie = d.pharmacieNom() != null ? d.pharmacieNom() : "la pharmacie";
-        return switch (o.getStatut()) {
-            case VALIDEE -> notificateur.notifier(o.getPatientId(), TypeNotification.ORDONNANCE,
-                    "Votre ordonnance n°" + o.getId() + " a été acceptée par " + pharmacie);
-            case PRETE -> notificateur.notifier(o.getPatientId(), TypeNotification.ORDONNANCE,
-                    "Les médicaments de votre ordonnance n°" + o.getId() + " sont prêts chez " + pharmacie);
-            case REFUSEE -> notificateur.notifier(o.getPatientId(), TypeNotification.ORDONNANCE,
-                    "Votre ordonnance n°" + o.getId() + " a été refusée par " + pharmacie + " : " + o.getCommentairePharmacie());
-            case ANNULEE -> notificateur.notifierPharmacie(o.getPharmacieId(), TypeNotification.ORDONNANCE,
-                    "L'ordonnance n°" + o.getId() + " a été annulée par le patient");
-            default -> Mono.empty();
-        };
+    /** NOT-01 : le bloc 5 prévient le patient ou l'officine, sans le commentaire de l'officine. */
+    private static OrdonnancePapierChangee changement(Ordonnance o) {
+        return new OrdonnancePapierChangee(o.getId(), o.getPatientId(), o.getPharmacieId(), o.getStatut());
     }
 
     private Mono<Ordonnance> trouverVisible(Long id, Utilisateur user) {

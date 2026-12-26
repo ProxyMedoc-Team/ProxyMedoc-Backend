@@ -14,4 +14,8 @@ databaseChangeLog:
   - include:
       file: db/changelog/007-bloc1-personnel.sql
   - include:
-      file: db/changelog/008-rec03-couverture.sql
+      file: db/changelog/008-bloc5-notifications.sql
+  - include:
+      file: db/changelog/009-bloc7-administration.sql
+  - include:
+      file: db/changelog/010-rec03-couverture.sql

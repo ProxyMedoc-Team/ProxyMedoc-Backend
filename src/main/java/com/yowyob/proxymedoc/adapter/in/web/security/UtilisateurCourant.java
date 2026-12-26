@@ -11,6 +11,8 @@ import reactor.core.publisher.Mono;
 @Component
 public class UtilisateurCourant {
 
+    static final String COMPTE_SUPPRIME = "Ce compte a été supprimé à la demande de son titulaire";
+
     /** Session de l'utilisateur authentifié ; vide pour un visiteur anonyme. */
     public Mono<SessionUtilisateur> session() {
         return ReactiveSecurityContextHolder.getContext()
@@ -21,13 +23,20 @@ public class UtilisateurCourant {
 
     /** Profil de l'utilisateur, s'il est connecté et inscrit (pour les endpoints publics). */
     public Mono<Optional<Utilisateur>> optionnel() {
-        return session().map(s -> Optional.ofNullable(s.utilisateur())).defaultIfEmpty(Optional.empty());
+        return session().map(s -> Optional.ofNullable(s.utilisateur()).filter(u -> !u.estAnonymise()))
+                .defaultIfEmpty(Optional.empty());
     }
 
-    /** Profil requis : 403 si l'utilisateur connecté n'a pas encore de profil ProxyMédoc. */
+    /**
+     * Profil requis : 403 si l'utilisateur connecté n'a pas encore de profil ProxyMédoc, ou si son
+     * compte a été anonymisé (effacement accepté, CNF-02).
+     */
     public Mono<Utilisateur> requis() {
         return session()
                 .flatMap(s -> Mono.justOrEmpty(s.utilisateur()))
+                .flatMap(u -> u.estAnonymise()
+                        ? Mono.error(new AccesRefuseException(COMPTE_SUPPRIME))
+                        : Mono.just(u))
                 .switchIfEmpty(Mono.error(new AccesRefuseException("Profil ProxyMédoc requis : terminez votre inscription")));
     }
 }

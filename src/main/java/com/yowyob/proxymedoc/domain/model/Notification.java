@@ -3,7 +3,8 @@ package com.yowyob.proxymedoc.domain.model;
 import java.time.LocalDateTime;
 
 /**
- * Notification affichée dans la cloche de l'application.
+ * Notification de la table locale (mode développement, sans Kernel). {@code cle} rend le dépôt
+ * idempotent : événement + destinataire.
  */
 public class Notification {
 
@@ -13,6 +14,7 @@ public class Notification {
     private String message;
     private LocalDateTime dateEnvoi;
     private Boolean estLue;
+    private String cle;
 
     public static Notification pour(Long destinataireId, TypeNotification type, String message) {
         Notification n = new Notification();
@@ -70,5 +72,13 @@ public class Notification {
 
     public void setEstLue(Boolean estLue) {
         this.estLue = estLue;
+    }
+
+    public String getCle() {
+        return cle;
+    }
+
+    public void setCle(String cle) {
+        this.cle = cle;
     }
 }
