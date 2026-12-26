@@ -122,7 +122,8 @@ public class CatalogueService implements CatalogueUseCase {
         return trouver(medicamentId)
                 .flatMap(m -> verifierProprietaire(pharmacien, m))
                 .flatMap(m -> stocks.findByMedicamentIdAndPharmacieId(m.getId(), m.getPharmacieId())
-                        .defaultIfEmpty(Stock.nouveau(m.getId(), m.getPharmacieId())))
+                        // Sans offre : créée INACTIVE (jamais une offre active en douce, voir Stock.nouveauInactif).
+                        .switchIfEmpty(Mono.fromSupplier(() -> Stock.nouveauInactif(m.getId(), m.getPharmacieId()))))
                 .flatMap(stock -> {
                     // Ancienne route : prix et seuil changent l'offre ; une quantité absolue devient un
                     // inventaire (mouvement historisé), refusé s'il descend sous le stock réservé.

@@ -69,6 +69,13 @@ class CouvertureOrdonnanceServiceTest {
         return p;
     }
 
+    /** Offre vendue à la boîte, comme les lignes de l'ordonnance. */
+    private static Stock offre(long id, Long medicamentId, Long pharmacieId, int quantite, int prix) {
+        Stock s = stock(id, medicamentId, pharmacieId, quantite, prix);
+        s.definirUniteVente("Boîtes");
+        return s;
+    }
+
     @BeforeEach
     void preparer() {
         prescriptions = mock(PrescriptionsUseCase.class);
@@ -84,14 +91,16 @@ class CouvertureOrdonnanceServiceTest {
                 new PrescriptionDetaillee(prescription, List.of(amox, para), null, null, null, null, null)));
         // Officine 10 (proche) : tout, saisi autrement. Officine 20 (loin) : tout, moins cher.
         // Officine 30 : l'amoxicilline seulement. Officine 40 : amoxicilline mais 1 boîte seulement.
-        when(pharmacies.findByStatut(StatutPharmacie.VALIDEE)).thenReturn(Flux.just(
-                officine(10, 3.87, 11.52), officine(20, 4.05, 9.70), officine(30, 3.87, 11.52), officine(40, 3.87, 11.52)));
-        when(stocks.findReservables()).thenReturn(Flux.just(
-                stock(1, 101L, 10L, 5, 1500), stock(2, 102L, 10L, 3, 900),
-                stock(3, 201L, 20L, 9, 1000), stock(4, 202L, 20L, 9, 500),
-                stock(5, 301L, 30L, 9, 1000),
-                stock(6, 401L, 40L, 1, 1000),
-                stock(7, 901L, 99L, 9, 1)));
+        // L'officine 99 n'est plus validée : écartée même si la requête la renvoyait.
+        when(pharmacies.findAllById(any())).thenReturn(Flux.just(
+                officine(10, 3.87, 11.52), officine(20, 4.05, 9.70), officine(30, 3.87, 11.52), officine(40, 3.87, 11.52),
+                pharmacie(99, StatutPharmacie.SUSPENDUE)));
+        when(stocks.findReservablesValideesParDenominations(any())).thenReturn(Flux.just(
+                offre(1, 101L, 10L, 5, 1500), offre(2, 102L, 10L, 3, 900),
+                offre(3, 201L, 20L, 9, 1000), offre(4, 202L, 20L, 9, 500),
+                offre(5, 301L, 30L, 9, 1000),
+                offre(6, 401L, 40L, 1, 1000),
+                offre(7, 901L, 99L, 9, 1)));
         when(medicaments.findAllById(any())).thenReturn(Flux.just(
                 fiche(101, 10, "AMOXICILLINE", "500mg", "Gelule"), fiche(102, 10, "paracetamol", "120 MG", "Sirop"),
                 fiche(201, 20, "Amoxicilline", "500 mg", "gélule"), fiche(202, 20, "Paracétamol", "120 mg", "sirop"),
@@ -136,6 +145,16 @@ class CouvertureOrdonnanceServiceTest {
                     assertThat(l.get(0).lignes()).hasSize(1);
                 })
                 .verifyComplete();
+        // Seul le médicament restant à servir est cherché en base.
+        verify(stocks).findReservablesValideesParDenominations(List.of("amoxicilline"));
+    }
+
+    @Test
+    void neLitQueLesOffresDesMedicamentsDeLOrdonnance() {
+        StepVerifier.create(service.couverture(id, patient, null, null, false)).expectNextCount(1).verifyComplete();
+        verify(stocks).findReservablesValideesParDenominations(List.of("amoxicilline", "paracetamol"));
+        verify(stocks, never()).findReservables();
+        verify(pharmacies, never()).findByStatut(any());
     }
 
     @Test
@@ -146,5 +165,24 @@ class CouvertureOrdonnanceServiceTest {
         prescription.setStatut(StatutPrescription.ANNULEE);
         StepVerifier.create(service.couverture(id, patient, null, null, false)).expectError(TransitionInterditeException.class).verify();
         StepVerifier.create(service.couverture(id, patient, 3.87, null, false)).expectError(IllegalArgumentException.class).verify();
+    }
+
+    @Test
+    void uneOffreDUneAutreUniteOuSansUniteNeCouvrePas() {
+        // Officine 20 vend désormais l'amoxicilline au flacon, l'officine 30 n'a pas renseigné d'unité.
+        Stock auFlacon = stock(3, 201L, 20L, 9, 1000);
+        auFlacon.definirUniteVente("flacon");
+        when(stocks.findReservablesValideesParDenominations(any())).thenReturn(Flux.just(
+                offre(1, 101L, 10L, 5, 1500), offre(2, 102L, 10L, 3, 900),
+                auFlacon, offre(4, 202L, 20L, 9, 500),
+                stock(5, 301L, 30L, 9, 1000)));
+        StepVerifier.create(service.couverture(id, patient, null, null, true))
+                .assertNext(l -> {
+                    assertThat(l).extracting(c -> c.pharmacie().getId()).containsExactly(10L, 20L);
+                    assertThat(l.get(1).complete()).isFalse();
+                    assertThat(l.get(1).lignes().get(0).couverte()).isFalse();
+                    assertThat(l.get(1).lignes().get(1).couverte()).isTrue();
+                })
+                .verifyComplete();
     }
 }

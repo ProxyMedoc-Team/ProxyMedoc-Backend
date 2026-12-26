@@ -8,7 +8,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Component;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import com.yowyob.proxymedoc.application.port.out.OrganisationKernelPort;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import reactor.core.publisher.Mono;
@@ -21,6 +24,7 @@ import reactor.core.publisher.Mono;
 @Component
 public class KernelOrganisationAdapter implements OrganisationKernelPort {
 
+    private static final Logger LOGGER = LoggerFactory.getLogger(KernelOrganisationAdapter.class);
     private static final Duration DELAI = Duration.ofSeconds(15);
     private static final ParameterizedTypeReference<Map<String, Object>> JSON = new ParameterizedTypeReference<>() {
     };
@@ -60,10 +64,18 @@ public class KernelOrganisationAdapter implements OrganisationKernelPort {
                     return kernel.post().uri("/api/organizations")
                             .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
                             .bodyValue(corps)
-                            .retrieve().bodyToMono(JSON).timeout(DELAI);
+                            .retrieve().bodyToMono(JSON).timeout(DELAI)
+                            // Diagnostic : la raison d'un refus du Kernel n'est que dans le corps de sa réponse.
+                            .doOnError(WebClientResponseException.class, e -> LOGGER.warn(
+                                    "POST /api/organizations refusé par le Kernel ({}) ; corps envoyé (sans identifiant) : {} ; réponse : {}",
+                                    e.getStatusCode(), corps.keySet(), tronquer(e.getResponseBodyAsString())));
                 })
                 .flatMap(reponse -> reponse.get("data") instanceof Map<?, ?> d && d.get("id") != null
                         ? Mono.just(UUID.fromString(d.get("id").toString()))
                         : Mono.empty());
+    }
+
+    private static String tronquer(String texte) {
+        return texte == null ? "" : texte.length() > 1000 ? texte.substring(0, 1000) + "…" : texte;
     }
 }

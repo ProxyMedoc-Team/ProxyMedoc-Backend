@@ -74,6 +74,16 @@ app:
     expiration-cron: "0 0 1 * * *"
   prescriptions:
     expiration-cron: "0 15 1 * * *"
+  # Renvoi de vérification (POST /api/auth/verify/renvoyer, public) : chaque SMS est facturé.
+  # Compteurs en mémoire, sur une heure glissante. Le Kernel ne documente aucun quota de son côté.
+  verification:
+    renvoi:
+      delai-min-secondes: ${RENVOI_DELAI_MIN_SECONDES:60}
+      max-par-destinataire: ${RENVOI_MAX_PAR_DESTINATAIRE:5}
+      max-par-ip: ${RENVOI_MAX_PAR_IP:10}
+      max-par-compte: ${RENVOI_MAX_PAR_COMPTE:10}
+      # true seulement derrière un proxy qui réécrit X-Forwarded-For (Traefik en production).
+      proxy-de-confiance: ${RENVOI_PROXY_DE_CONFIANCE:false}
 
 # OpenRouteService (HeiGIT) : itinéraires, distances routières, géocodage. Sans clé : repli à vol d'oiseau.
 openrouteservice:

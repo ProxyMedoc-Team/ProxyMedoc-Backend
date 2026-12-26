@@ -20,12 +20,12 @@ public interface OffresUseCase {
     record OffreDetaillee(Medicament medicament, Stock stock) {
     }
 
-    /** null = inchangé. Prix en XAF entiers. */
-    record ModificationOffre(Long prix, Boolean publiee, Boolean delivrable, Integer seuilAlerte) {
+    /** null = inchangé. Prix en XAF entiers, par unité de vente (boîte, flacon…). */
+    record ModificationOffre(Long prix, Boolean publiee, Boolean delivrable, Integer seuilAlerte, String uniteVente) {
     }
 
     record NouvelleOffre(Medicament fiche, Long prix, Integer quantiteInitiale, Integer seuilAlerte, Boolean publiee,
-                         Boolean delivrable) {
+                         Boolean delivrable, String uniteVente) {
     }
 
     /** alerte = null, « STOCK_FAIBLE » ou « RUPTURE » si ce mouvement a déclenché une alerte (STK-03). */

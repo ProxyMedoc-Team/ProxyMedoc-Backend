@@ -14,6 +14,8 @@ services:
       UPLOAD_DIR: /app/uploads
       # Swagger/OpenAPI ne doit pas être exposé en production.
       SPRINGDOC_ENABLED: "false"
+      # Traefik pose l'IP du client dans X-Forwarded-For : limite des renvois de vérification par IP.
+      RENVOI_PROXY_DE_CONFIANCE: "true"
     # Photos, documents légaux et ordonnances : doivent survivre au remplacement du conteneur.
     volumes:
       - proxymedoc-uploads:/app/uploads

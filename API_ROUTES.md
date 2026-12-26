@@ -228,6 +228,22 @@ Réponse 200 : `{ "success": true, "canal": "telephone", "message": "...", "defi
 seulement (sans Kernel), la réponse contient aussi `codeDev` (le code ou le jeton du lien), puisqu'aucun
 SMS ni email n'est envoyé.
 
+**Limite des envois** (la route est publique et chaque SMS est facturé ; le Kernel ne documente aucun
+quota) : vérifiée **avant** l'appel au Kernel, sur une heure glissante, compteurs en mémoire (par
+instance, remis à zéro au redémarrage). Par défaut :
+
+- par destinataire (téléphone réduit à ses chiffres, indicatif 237 ajouté aux numéros à 9 chiffres ;
+  email en minuscules) : **60 s** au moins entre deux envois et **5** envois par heure ;
+- par adresse IP : **10** par heure ;
+- par compte connecté (jeton fourni) : **10** par heure.
+
+Au-delà : **429 `TROP_DE_DEMANDES`**, en-tête `Retry-After` (secondes) et
+`errors.reessayerDansSecondes`. Un envoi refusé ne compte pas. Réglages :
+`app.verification.renvoi.*` (variables `RENVOI_DELAI_MIN_SECONDES`, `RENVOI_MAX_PAR_DESTINATAIRE`,
+`RENVOI_MAX_PAR_IP`, `RENVOI_MAX_PAR_COMPTE`). L'IP est celle de la connexion ; derrière Traefik
+(`RENVOI_PROXY_DE_CONFIANCE=true`, posé dans `docker-compose.prod.yml`), c'est la dernière entrée de
+`X-Forwarded-For`, écrite par le proxy.
+
 `POST /api/auth/verify` — confirmer :
 
 ```json
@@ -826,7 +842,7 @@ Autres changements :
 |---|---|---|---|---|---|
 | POST | `/api/auth/register` | Public | le Kernel envoie le lien de vérification de l'email ; connexion refusée (403 `EMAIL_NON_VERIFIE`) tant qu'il n'est pas vérifié | IDN-01 | **fait** |
 | POST | `/api/auth/verify` | Public | { canal: email, token } ou { canal: telephone, defi, code } ; relais Kernel | IDN-01 | **fait** |
-| POST | `/api/auth/verify/renvoyer` | Public | { canal: email, email } ou { canal: telephone, telephone } → { defi } ; relais Kernel | IDN-01 | **fait** |
+| POST | `/api/auth/verify/renvoyer` | Public | { canal: email, email } ou { canal: telephone, telephone } → { defi } ; relais Kernel ; 429 `TROP_DE_DEMANDES` + Retry-After au-delà de la limite | IDN-01 | **fait** |
 | POST | `/api/auth/login` | Public |  | IDN-02 | existe |
 | POST | `/api/auth/refresh` | Public | { refreshToken } → nouveaux jetons ; 401 si invalide ; relais Kernel | IDN-02 | **fait** |
 | POST | `/api/auth/logout` | Public | { refreshToken } (+ jeton d'accès facultatif) ; toujours 200 ; relais Kernel | IDN-02 | **fait** |
@@ -872,6 +888,9 @@ Sans route :
   renvoyés, seulement `documentsFournis`).
 - Une seule demande en attente par compte (sinon 409) ; après un rejet, une nouvelle demande est
   possible. L'organisation Yowyob correspondante est créée, et les administrateurs sont notifiés.
+  Si cette création échoue (ou si l'inscription n'avait pas de jeton), l'officine fonctionne sans :
+  l'organisation manquante est **recréée en arrière-plan à chaque connexion** du titulaire ou du
+  demandeur (`POST /api/auth/login`), hors demandes rejetées ; la connexion n'attend pas le Kernel.
 - **À la validation** (PHA-02), le demandeur devient titulaire : son rôle passe à `pharmacie` et il
   est rattaché à l'officine. Tant qu'elle n'est pas validée, il reste patient ; en cas de rejet, il
   est notifié et voit le motif dans `GET /api/pharmacies/mes-demandes`.
@@ -1041,9 +1060,9 @@ puis semaine. Ajouté à `/api/pharmacies`, `/validated`, `/with-stocks`, `/{id}
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
 | GET | `/api/officine/offres?q=&etat=actives\|inactives\|toutes&sousSeuil=&page=&taille=` | Officine | page d'offres avec physique, bloqué, disponible | STK-01 | faite (Bloc 2) |
-| POST | `/api/officine/offres` | Officine | { denomination, dosage, formeGalenique, categorie, description, exigeOrdonnance, imageUrl, noticeUrl, **prix**, quantiteInitiale, seuilAlerte, publiee, delivrable } → 201 ; même dénomination+dosage+forme déjà au catalogue → 400 | STK-01 | faite (Bloc 2) |
-| GET | `/api/officine/offres/{id}` | Officine |  | STK-01 | faite (Bloc 2) |
-| PATCH | `/api/officine/offres/{id}` | Officine | { prix?, publiee?, delivrable?, seuilAlerte? } (le stock passe par les mouvements) | STK-01 | faite (Bloc 2) |
+| POST | `/api/officine/offres` | Officine | { denomination, dosage, formeGalenique, categorie, description, exigeOrdonnance, imageUrl, noticeUrl, **prix**, uniteVente, quantiteInitiale, seuilAlerte, publiee, delivrable } → 201 ; même dénomination+dosage+forme déjà au catalogue → 400 | STK-01 | faite (Bloc 2) |
+| GET | `/api/officine/offres/{id}` | Officine | 404 si la fiche n'a pas d'offre (une lecture ne crée jamais d'offre) ; prix, mouvement ou réactivation la créent **inactive** | STK-01 | faite (Bloc 2) |
+| PATCH | `/api/officine/offres/{id}` | Officine | { prix?, uniteVente?, publiee?, delivrable?, seuilAlerte? } (le stock passe par les mouvements) | STK-01 | faite (Bloc 2) |
 | POST | `/api/officine/offres/{id}/mouvements` | Officine | { type, quantite, motif } → 201 { mouvement, offre, alerte } ; 409 si sous le bloqué | STK-02 | faite (Bloc 2) |
 | GET | `/api/officine/offres/{id}/mouvements?page=&taille=` | Officine | plus récent d'abord | STK-02 | faite (Bloc 2) |
 | GET | `/api/officine/alertes` | Officine | offres actives au seuil ou en rupture | STK-03 | faite (Bloc 2) |
@@ -1082,19 +1101,25 @@ latitude, longitude, distanceKm, distanceType (route | vol_oiseau | null), score
 doit être active (sinon 409) ; 403 pour tout autre rôle, 404 si l'ordonnance ne lui appartient pas.
 Seules les lignes restant à délivrer comptent (`quantite` = reliquat). Une officine validée couvre une
 ligne si son catalogue a une offre **réservable** du même produit (même règle que la correspondance :
-dénomination, dosage et forme normalisés) avec **au moins le reliquat disponible** ; l'unité de vente
-de l'offre est celle de la ligne. Par défaut, seules les officines qui couvrent **toutes** les lignes
+dénomination, dosage et forme normalisés), **vendue dans l'unité de la ligne** et avec **au moins le
+reliquat disponible**. L'unité de vente (`uniteVente` de l'offre : boîte, flacon, tube…, 30 caractères
+au plus) est comparée à l'`unite` de la ligne sans accents, casse ni pluriel (« Boîtes » = « boite »),
+**sans conversion** : une offre d'une autre unité, ou dont l'officine n'a pas renseigné l'unité, ne
+couvre pas la ligne. Seules les offres des médicaments de l'ordonnance sont lues (filtre sur la
+dénomination normalisée en base, index `idx_medicament_denomination_normalisee` et
+`idx_stock_reservable`). Par défaut, seules les officines qui couvrent **toutes** les lignes
 sont renvoyées ; `partielles=true` ajoute celles qui en couvrent au moins une. Ordre : complètes
 d'abord, puis nombre de lignes couvertes, distance à vol d'oiseau (si `lat`/`lon` au Cameroun), prix
 total, id. Résultat **indicatif** (le stock peut changer avant la réservation), **sans aucune
 quantité en stock** (STK-04). Chaque élément : `pharmacieId, pharmacieNom, quartier, adresseComplete,
 telephone, latitude, longitude, distanceKm, distanceType, etat, complete, lignesCouvertes,
 lignesTotal, prixTotal (prix × reliquat des lignes couvertes), lignes[]` ; chaque ligne : `ligneId,
-denomination, dosage, forme, quantite, unite, couverte, medicamentId, prix, indicateur`.
+denomination, dosage, forme, quantite, unite, couverte, medicamentId, prix, uniteVente, indicateur`.
 
 **Anciennes routes, gardées pour le frontend actuel** (même format, comportement aligné) :
 
-- `PUT /api/medicaments/{id}/stock` : prix arrondi au franc ; une `quantiteDisponible` différente
+- `PUT /api/medicaments/{id}/stock` : prix arrondi au franc ; sur une fiche sans offre, l'offre est créée
+  **inactive** (à réactiver par `POST /api/officine/offres/{id}/reactiver`) ; une `quantiteDisponible` différente
   devient un mouvement `INVENTAIRE` (409 si sous le bloqué). Réponse `{ success, stock (physique),
   disponible, bloque, prix }`.
 - `DELETE /api/medicaments/{id}/stock` : **désactive** l'offre (204) ; plus de suppression.

@@ -37,13 +37,14 @@ class ProfilServiceTest {
     private PharmacieRepositoryPort pharmacies;
     private Notificateur notificateur;
     private ProfilService service;
+    private OrganisationKernelPort organisations;
 
     @BeforeEach
     void setUp() {
         utilisateurs = mock(UtilisateurRepositoryPort.class);
         pharmacies = mock(PharmacieRepositoryPort.class);
         notificateur = mock(Notificateur.class);
-        OrganisationKernelPort organisations = mock(OrganisationKernelPort.class);
+        organisations = mock(OrganisationKernelPort.class);
         when(organisations.creer(any(), any())).thenReturn(Mono.empty());
         StockageFichiersPort fichiers = mock(StockageFichiersPort.class);
         when(fichiers.stocker(any(), any(), any(), any())).thenReturn(Mono.just("/uploads/pharmacies/documents/x.pdf"));
@@ -205,5 +206,31 @@ class ProfilServiceTest {
                 .expectError(AccesRefuseException.class).verify();
         StepVerifier.create(service.demanderOfficine(medecin(4), officine(3.87, 11.51, PDF, PDF), "j"))
                 .expectError(AccesRefuseException.class).verify();
+    }
+
+    /** Revue blocs 1-2 : les officines restées sans organisation Yowyob sont rattrapées à la connexion. */
+    @Test
+    void rattrapeLesOrganisationsManquantes_horsDemandesRejeteesEtDejaRattachees() {
+        Pharmacie sienne = pharmacie(10, StatutPharmacie.EN_ATTENTE);
+        Pharmacie demandee = pharmacie(11, StatutPharmacie.EN_ATTENTE);
+        demandee.setDemandeurId(2L);
+        Pharmacie rejetee = pharmacie(12, StatutPharmacie.REJETEE);
+        Pharmacie dejaRattachee = pharmacie(13, StatutPharmacie.VALIDEE);
+        dejaRattachee.setOrganisationId(java.util.UUID.randomUUID());
+        when(pharmacies.findById(10L)).thenReturn(Mono.just(sienne));
+        when(pharmacies.parDemandeur(2L)).thenReturn(Flux.just(sienne, demandee, rejetee, dejaRattachee));
+        java.util.UUID idOrg = java.util.UUID.randomUUID();
+        when(organisations.creer(any(), any())).thenReturn(Mono.just(idOrg));
+        when(organisations.creer(org.mockito.ArgumentMatchers.argThat(p -> p != null && p.getId() == 11L), any()))
+                .thenReturn(Mono.error(new IllegalStateException("403 Forbidden")));
+
+        StepVerifier.create(service.rattraperOrganisations(pharmacien(2, 10L), "jeton"))
+                .expectNext(1L).verifyComplete();
+        assertThat(sienne.getOrganisationId()).isEqualTo(idOrg);
+        assertThat(demandee.getOrganisationId()).isNull(); // échec journalisé, retenté plus tard
+        org.mockito.Mockito.verify(organisations, org.mockito.Mockito.times(2)).creer(any(), any());
+
+        // Sans jeton (ou sans compte), rien n'est tenté.
+        StepVerifier.create(service.rattraperOrganisations(pharmacien(2, 10L), null)).expectNext(0L).verifyComplete();
     }
 }

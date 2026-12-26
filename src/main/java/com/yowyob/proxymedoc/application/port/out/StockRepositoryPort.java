@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.port.out;
 
+import java.util.Collection;
 import com.yowyob.proxymedoc.domain.model.Stock;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -26,6 +27,13 @@ public interface StockRepositoryPort {
 
     /** Offres réservables : actives, publiées, délivrables et avec du disponible. */
     Flux<Stock> findReservables();
+
+    /**
+     * REC-03 : offres réservables des seules officines validées, limitées aux dénominations
+     * demandées, déjà normalisées comme {@link com.yowyob.proxymedoc.domain.model.CleProduit}. Filtre
+     * en base : seules les offres des médicaments de l'ordonnance sont lues.
+     */
+    Flux<Stock> findReservablesValideesParDenominations(Collection<String> denominations);
 
     /**
      * Enregistre l'offre (prix, visibilité, seuil…). Les quantités ne sont JAMAIS écrites ici : elles

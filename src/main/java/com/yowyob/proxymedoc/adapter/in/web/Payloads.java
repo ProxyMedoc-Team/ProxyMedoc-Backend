@@ -409,6 +409,7 @@ final class Payloads {
         m.put("imageUrl", med.getImageUrl());
         m.put("noticeUrl", med.getNoticeUrl());
         m.put("prix", prix(s));
+        m.put("uniteVente", s.getUniteVente());
         m.put("prixMaj", s.getPrixMaj());
         m.put("physique", s.physique());
         m.put("bloque", s.bloque());
@@ -452,6 +453,7 @@ final class Payloads {
         m.put("exigeOrdonnance", Boolean.TRUE.equals(med.getExigeOrdonnance()));
         m.put("imageUrl", med.getImageUrl());
         m.put("prix", prix(s));
+        m.put("uniteVente", s.getUniteVente());
         m.put("indicateur", s.indicateur().name());
         m.put("reservable", s.estDisponible());
         m.put("dateMaj", s.getMajLe());
@@ -559,6 +561,7 @@ final class Payloads {
             l.put("couverte", lc.couverte());
             l.put("medicamentId", lc.couverte() ? lc.offre().medicament().getId() : null);
             l.put("prix", lc.couverte() ? prix(lc.offre().stock()) : null);
+            l.put("uniteVente", lc.couverte() ? lc.offre().stock().getUniteVente() : null);
             l.put("indicateur", lc.couverte() ? lc.offre().stock().indicateur().name() : null);
             return l;
         }).toList());

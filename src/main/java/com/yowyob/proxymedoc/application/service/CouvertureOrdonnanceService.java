@@ -17,6 +17,7 @@ import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
+import com.yowyob.proxymedoc.domain.model.CleProduit;
 import com.yowyob.proxymedoc.domain.model.LignePrescription;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
@@ -64,7 +65,7 @@ public class CouvertureOrdonnanceService implements CouvertureOrdonnanceUseCase 
                     if (aServir.isEmpty()) {
                         return Mono.just(List.<Couverture>of());
                     }
-                    return offresParOfficine().map(parOfficine -> parOfficine.entrySet().stream()
+                    return offresParOfficine(aServir).map(parOfficine -> parOfficine.entrySet().stream()
                             .map(e -> couvrir(e.getKey(), e.getValue(), aServir,
                                     avecPosition ? lat : null, avecPosition ? lon : null))
                             .filter(c -> c.couvertes() > 0 && (partielles || c.complete()))
@@ -80,31 +81,45 @@ public class CouvertureOrdonnanceService implements CouvertureOrdonnanceUseCase 
             .thenComparingLong(Couverture::prixTotal)
             .thenComparing(c -> c.pharmacie().getId());
 
-    /** Offres réservables des officines validées, groupées par officine. */
-    private Mono<Map<Pharmacie, List<OffreDetaillee>>> offresParOfficine() {
-        return pharmacies.findByStatut(StatutPharmacie.VALIDEE)
-                .collectMap(Pharmacie::getId, Function.identity())
-                .flatMap(validees -> stocks.findReservables()
-                        .filter(s -> validees.containsKey(s.getPharmacieId()))
-                        .collectList()
-                        .flatMap(offres -> medicaments.findAllById(offres.stream().map(Stock::getMedicamentId).distinct().toList())
-                                .collectMap(Medicament::getId)
-                                .map(fiches -> offres.stream()
-                                        .filter(s -> fiches.containsKey(s.getMedicamentId()))
-                                        .map(s -> new OffreDetaillee(fiches.get(s.getMedicamentId()), s))
-                                        .collect(Collectors.groupingBy(o -> validees.get(o.stock().getPharmacieId()))))));
+    /**
+     * Offres réservables des officines validées, groupées par officine, limitées aux médicaments de
+     * l'ordonnance : le filtre (dénomination normalisée) est fait en base, puis {@link #couvrir}
+     * compare la clé complète (dénomination, dosage, forme). Seules les officines et fiches de ces
+     * offres sont ensuite lues.
+     */
+    private Mono<Map<Pharmacie, List<OffreDetaillee>>> offresParOfficine(List<LignePrescription> lignes) {
+        List<String> denominations = lignes.stream().map(l -> CleProduit.de(l).denomination())
+                .filter(d -> !d.isEmpty()).distinct().toList();
+        if (denominations.isEmpty()) {
+            return Mono.just(Map.of());
+        }
+        return stocks.findReservablesValideesParDenominations(denominations).collectList()
+                .flatMap(offres -> offres.isEmpty() ? Mono.just(Map.<Pharmacie, List<OffreDetaillee>>of())
+                        : Mono.zip(
+                                pharmacies.findAllById(offres.stream().map(Stock::getPharmacieId).distinct().toList())
+                                        .filter(p -> p.getStatut() == StatutPharmacie.VALIDEE)
+                                        .collectMap(Pharmacie::getId, Function.identity()),
+                                medicaments.findAllById(offres.stream().map(Stock::getMedicamentId).distinct().toList())
+                                        .collectMap(Medicament::getId))
+                        .map(t -> offres.stream()
+                                .filter(s -> t.getT1().containsKey(s.getPharmacieId()) && t.getT2().containsKey(s.getMedicamentId()))
+                                .map(s -> new OffreDetaillee(t.getT2().get(s.getMedicamentId()), s))
+                                .collect(Collectors.groupingBy(o -> t.getT1().get(o.stock().getPharmacieId())))));
     }
 
     /**
-     * Une ligne est couverte si l'offre du même produit a au moins le reliquat en disponible. L'unité
-     * de vente d'une offre est celle de la ligne (le catalogue compte en boîtes, flacons… vendus).
+     * Une ligne est couverte si l'offre du même produit est vendue dans l'unité de la ligne (boîte,
+     * flacon… : le reliquat et le prix sont comptés dans cette unité) et en a au moins le reliquat en
+     * disponible. Aucune conversion entre unités : une offre d'une autre unité, ou sans unité
+     * renseignée, ne couvre pas la ligne.
      */
     static Couverture couvrir(Pharmacie pharmacie, List<OffreDetaillee> offres, List<LignePrescription> lignes,
                               Double lat, Double lon) {
         List<LigneCouverte> resultat = lignes.stream()
                 .map(l -> {
                     OffreDetaillee o = CorrespondanceService.choisir(offres, l);
-                    return new LigneCouverte(l, o != null && o.stock().disponible() >= l.reliquat() ? o : null);
+                    return new LigneCouverte(l, o != null && o.stock().estVendueEn(l.getUnite())
+                            && o.stock().disponible() >= l.reliquat() ? o : null);
                 })
                 .toList();
         long prix = resultat.stream().filter(LigneCouverte::couverte)

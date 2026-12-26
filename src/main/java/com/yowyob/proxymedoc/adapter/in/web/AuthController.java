@@ -49,14 +49,17 @@ public class AuthController {
     private final ReactiveJwtDecoder decodeur;
     private final UtilisateurCourant courant;
     private final ConvertisseurJetons convertisseur;
+    private final LimiteurRenvoiVerification limiteur;
 
     public AuthController(IdentiteKernelPort identite, ProfilsUseCase profils, ReactiveJwtDecoder decodeur,
-                          UtilisateurCourant courant, ConvertisseurJetons convertisseur) {
+                          UtilisateurCourant courant, ConvertisseurJetons convertisseur,
+                          LimiteurRenvoiVerification limiteur) {
         this.identite = identite;
         this.profils = profils;
         this.decodeur = decodeur;
         this.courant = courant;
         this.convertisseur = convertisseur;
+        this.limiteur = limiteur;
     }
 
     /** {"email", "password"} → jeton Kernel + profil ProxyMédoc (null s'il reste à créer). */
@@ -70,7 +73,19 @@ public class AuthController {
         return identite.connexion(email, motDePasse)
                 .flatMap(jetons -> decodeur.decode(jetons.accessToken())
                         .flatMap(convertisseur::resoudre)
+                        .doOnNext(resolu -> rattraperOrganisations(resolu.utilisateur(), jetons.accessToken()))
                         .map(resolu -> reponse("Connexion réussie", jetons, resolu.utilisateur(), null)));
+    }
+
+    /**
+     * Rattrapage des organisations Yowyob manquantes des officines du compte, avec SON jeton (le
+     * Kernel rattache l'organisation à l'acteur du jeton). En arrière-plan : la connexion n'attend
+     * pas les appels au Kernel et n'échoue jamais à cause d'eux (les échecs sont journalisés).
+     */
+    private void rattraperOrganisations(Utilisateur utilisateur, String jeton) {
+        if (utilisateur != null) {
+            profils.rattraperOrganisations(utilisateur, jeton).subscribe();
+        }
     }
 
     /**
@@ -177,13 +192,22 @@ public class AuthController {
      * IDN-01 : (re)envoie la vérification. {"canal": "email", "email"} : le service d'identité renvoie
      * le lien de vérification. {"canal": "telephone", "telephone"} : un code OTP part par SMS ; la
      * réponse contient le {@code defi} à renvoyer avec le code à {@code /api/auth/verify}.
+     * Route publique, donc limitée (coût des SMS) : 429 TROP_DE_DEMANDES avec l'en-tête Retry-After
+     * au-delà des seuils de {@link LimiteurRenvoiVerification}.
      */
     @PostMapping("/verify/renvoyer")
     public Mono<Map<String, Object>> renvoyerVerification(@RequestBody Map<String, Object> corps,
-                                                          @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String autorisation) {
+                                                          @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String autorisation,
+                                                          ServerWebExchange echange) {
         Canal canal = canal(corps);
         String destinataire = texte(corps, canal == Canal.EMAIL ? "email" : "telephone");
-        return identite.envoyerVerification(canal, destinataire, jetonPorteur(autorisation))
+        String ip = limiteur.ipCliente(echange.getRequest());
+        // Limite vérifiée AVANT l'appel au Kernel : un envoi refusé ne coûte aucun SMS.
+        return courant.session().map(SessionUtilisateur::subject).defaultIfEmpty("")
+                .doOnNext(compte -> limiteur.autoriser(canal,
+                        destinataire.isBlank() && !compte.isEmpty() ? "compte:" + compte : destinataire,
+                        ip, compte.isEmpty() ? null : compte))
+                .then(Mono.defer(() -> identite.envoyerVerification(canal, destinataire, jetonPorteur(autorisation))))
                 .map(v -> {
                     Map<String, Object> m = new HashMap<>();
                     m.put("success", true);
