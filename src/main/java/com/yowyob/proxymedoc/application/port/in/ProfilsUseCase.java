@@ -68,4 +68,12 @@ public interface ProfilsUseCase {
 
     /** PHA-01 : demandes d'ouverture du compte, les plus récentes d'abord. */
     Mono<List<Pharmacie>> mesDemandesOfficine(Utilisateur demandeur);
+
+    /**
+     * Rattrapage : crée l'organisation Yowyob des officines de ce compte (dont il est titulaire, ou
+     * qu'il a demandé à ouvrir, hors demandes rejetées) qui n'en ont pas encore, parce que la création
+     * a échoué ou n'a pas pu être faite à l'inscription. Ne lève jamais d'erreur : un échec est
+     * journalisé et sera retenté à la connexion suivante. Renvoie le nombre d'organisations créées.
+     */
+    Mono<Long> rattraperOrganisations(Utilisateur utilisateur, String bearer);
 }

@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.adapter.out.persistence;
 
+import java.util.Collection;
+
 import java.time.LocalDateTime;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
@@ -62,6 +64,12 @@ class StockRepositoryAdapter implements StockRepositoryPort {
     @Override
     public Flux<Stock> findReservables() {
         return repository.findReservables().cast(Stock.class);
+    }
+
+    @Override
+    public Flux<Stock> findReservablesValideesParDenominations(Collection<String> denominations) {
+        return denominations == null || denominations.isEmpty() ? Flux.empty()
+                : repository.findReservablesValideesParDenominations(denominations).cast(Stock.class);
     }
 
     @Override

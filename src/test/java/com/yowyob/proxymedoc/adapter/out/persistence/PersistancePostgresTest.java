@@ -104,6 +104,20 @@ class PersistancePostgresTest {
         return stocks.findByMedicamentIdAndPharmacieId(amoxicilline.getId(), officine.getId()).block();
     }
 
+    /** REC-03 : requête ciblée (dénomination normalisée en base) et unité de vente enregistrée. */
+    @Test
+    void couvertureNeLitQueLesOffresDesDenominationsDemandees() {
+        Stock stock = stockDe(4);
+        stock.definirUniteVente("boîte");
+        stocks.save(stock).block();
+        assertThat(relire().getUniteVente()).isEqualTo("boîte");
+
+        assertThat(stocks.findReservablesValideesParDenominations(java.util.List.of("amoxicilline")).map(Stock::getId)
+                .collectList().block()).contains(stock.getId());
+        assertThat(stocks.findReservablesValideesParDenominations(java.util.List.of("paracetamol")).map(Stock::getId)
+                .collectList().block()).doesNotContain(stock.getId());
+    }
+
     @Test
     void lesAgregatsVersionnesSInserentPuisSeMettentAJour() {
         assertThat(officine.getId()).isNotNull();

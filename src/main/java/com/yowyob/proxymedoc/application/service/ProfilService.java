@@ -277,9 +277,35 @@ public class ProfilService implements ProfilsUseCase {
         return fichier == null || fichier.estVide() ? Mono.empty() : fichiers.stocker(fichier, "pharmacies", dossier, type);
     }
 
+    @Override
+    public Mono<Long> rattraperOrganisations(Utilisateur u, String bearer) {
+        if (u == null || u.getId() == null || bearer == null) {
+            return Mono.just(0L);
+        }
+        Flux<Pharmacie> titulaire = u.estTitulaire() ? pharmacies.findById(u.getPharmacieId()).flux() : Flux.empty();
+        return Flux.concat(titulaire, pharmacies.parDemandeur(u.getId()))
+                .distinct(Pharmacie::getId)
+                .filter(p -> p.getOrganisationId() == null && p.getStatut() != StatutPharmacie.REJETEE)
+                .concatMap(p -> organisations.creer(p, bearer)
+                        .flatMap(id -> {
+                            p.setOrganisationId(id);
+                            return pharmacies.save(p);
+                        })
+                        .doOnNext(p2 -> LOGGER.info("Organisation Kernel rattrapée pour la pharmacie {}", p2.getId()))
+                        .onErrorResume(e -> {
+                            LOGGER.warn("Rattrapage de l'organisation Kernel de la pharmacie {} en échec : {}", p.getId(), e.getMessage());
+                            return Mono.empty();
+                        }))
+                .count()
+                .onErrorResume(e -> {
+                    LOGGER.warn("Rattrapage des organisations Kernel impossible : {}", e.getMessage());
+                    return Mono.just(0L);
+                });
+    }
+
     /**
      * Crée l'organisation Kernel de la pharmacie. Un échec ne bloque pas l'inscription : la pharmacie
-     * fonctionne sans, et le rattachement pourra être refait.
+     * fonctionne sans, et {@link #rattraperOrganisations} la recrée à une connexion suivante du compte.
      */
     private Mono<ProfilCree> rattacherOrganisation(ProfilCree cree, String bearer) {
         if (bearer == null) {

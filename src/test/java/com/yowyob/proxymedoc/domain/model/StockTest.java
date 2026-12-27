@@ -74,4 +74,20 @@ class StockTest {
         assertThatThrownBy(() -> s.modifierOffre(null, null, null, -2)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> Stock.arrondirPrix(Double.NaN)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void uniteDeVente_compareeSansAccentsCasseNiPluriel() {
+        Stock s = Stock.nouveau(1L, 1L);
+        assertThat(s.estVendueEn("boîte")).isFalse(); // pas d'unité renseignée
+        s.definirUniteVente("  Boîtes ");
+        assertThat(s.getUniteVente()).isEqualTo("Boîtes");
+        assertThat(s.estVendueEn("boite")).isTrue();
+        assertThat(s.estVendueEn("BOÎTE")).isTrue();
+        assertThat(s.estVendueEn("flacon")).isFalse();
+        assertThat(s.estVendueEn(" ")).isFalse();
+        s.definirUniteVente(null); // inchangée
+        assertThat(s.getUniteVente()).isEqualTo("Boîtes");
+        assertThatThrownBy(() -> s.definirUniteVente("  ")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> s.definirUniteVente("x".repeat(31))).isInstanceOf(IllegalArgumentException.class);
+    }
 }

@@ -75,7 +75,7 @@ public class OffreService implements OffresUseCase {
 
     @Override
     public Mono<OffreDetaillee> monOffre(Utilisateur pharmacien, Long medicamentId) {
-        return offreDe(pharmacien, medicamentId);
+        return offreDe(pharmacien, medicamentId, false);
     }
 
     @Override
@@ -99,6 +99,7 @@ public class OffreService implements OffresUseCase {
                     .flatMap(med -> {
                         Stock stock = Stock.nouveau(med.getId(), pharmacieId);
                         stock.modifierOffre(n.prix(), n.publiee(), n.delivrable(), n.seuilAlerte());
+                        stock.definirUniteVente(n.uniteVente());
                         return stocks.save(stock).flatMap(saved -> initiale == 0
                                 ? Mono.just(new OffreDetaillee(med, saved))
                                 : gestion.appliquer(saved, med,
@@ -112,11 +113,13 @@ public class OffreService implements OffresUseCase {
     @Override
     @Transactional
     public Mono<OffreDetaillee> modifier(Utilisateur pharmacien, Long medicamentId, ModificationOffre m) {
-        if (m == null || (m.prix() == null && m.publiee() == null && m.delivrable() == null && m.seuilAlerte() == null)) {
-            return Mono.error(new IllegalArgumentException("Rien à modifier (prix, publiee, delivrable, seuilAlerte)"));
+        if (m == null || (m.prix() == null && m.publiee() == null && m.delivrable() == null && m.seuilAlerte() == null
+                && m.uniteVente() == null)) {
+            return Mono.error(new IllegalArgumentException("Rien à modifier (prix, publiee, delivrable, seuilAlerte, uniteVente)"));
         }
-        return offreDe(pharmacien, medicamentId).flatMap(o -> {
+        return offreDe(pharmacien, medicamentId, true).flatMap(o -> {
             o.stock().modifierOffre(m.prix(), m.publiee(), m.delivrable(), m.seuilAlerte());
+            o.stock().definirUniteVente(m.uniteVente());
             return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
         });
     }
@@ -124,7 +127,7 @@ public class OffreService implements OffresUseCase {
     @Override
     @Transactional
     public Mono<OffreDetaillee> desactiver(Utilisateur pharmacien, Long medicamentId) {
-        return offreDe(pharmacien, medicamentId).flatMap(o -> {
+        return offreDe(pharmacien, medicamentId, false).flatMap(o -> {
             o.stock().desactiver();
             return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
         });
@@ -133,7 +136,7 @@ public class OffreService implements OffresUseCase {
     @Override
     @Transactional
     public Mono<OffreDetaillee> reactiver(Utilisateur pharmacien, Long medicamentId) {
-        return offreDe(pharmacien, medicamentId).flatMap(o -> {
+        return offreDe(pharmacien, medicamentId, true).flatMap(o -> {
             o.stock().reactiver();
             return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
         });
@@ -149,7 +152,7 @@ public class OffreService implements OffresUseCase {
         } catch (IllegalArgumentException e) {
             return Mono.error(e);
         }
-        return offreDe(pharmacien, medicamentId)
+        return offreDe(pharmacien, medicamentId, true)
                 .flatMap(o -> gestion.appliquer(o.stock(), o.medicament(), demande, pharmacien.getId())
                         .map(a -> new ResultatMouvement(a.mouvement(), new OffreDetaillee(o.medicament(), a.stock()),
                                 a.alerte())));
@@ -157,7 +160,7 @@ public class OffreService implements OffresUseCase {
 
     @Override
     public Mono<Page<MouvementStock>> mouvements(Utilisateur pharmacien, Long medicamentId, Pagination pagination) {
-        return offreDe(pharmacien, medicamentId).flatMap(o -> mouvements.parStock(o.stock().getId(), pagination));
+        return offreDe(pharmacien, medicamentId, false).flatMap(o -> mouvements.parStock(o.stock().getId(), pagination));
     }
 
     @Override
@@ -196,12 +199,19 @@ public class OffreService implements OffresUseCase {
                 });
     }
 
-    /** IDN-07 : l'offre d'une autre officine répond 404 (refus journalisé). */
-    private Mono<OffreDetaillee> offreDe(Utilisateur pharmacien, Long medicamentId) {
+    /**
+     * IDN-07 : l'offre d'une autre officine répond 404 (refus journalisé). Une fiche du catalogue sans
+     * offre : une lecture (ou une désactivation) répond 404 et ne crée jamais rien ; une écriture
+     * explicite ({@code creerSiAbsente} : prix, mouvement, réactivation) crée l'offre INACTIVE, que
+     * seule la réactivation rend visible et réservable.
+     */
+    private Mono<OffreDetaillee> offreDe(Utilisateur pharmacien, Long medicamentId, boolean creerSiAbsente) {
         return pharmacieDe(pharmacien).flatMap(pharmacieId -> ControleAcces.exigerAcces(medicaments.findById(medicamentId),
                         pharmacien, (u, m) -> Objects.equals(m.getPharmacieId(), pharmacieId), "gérer une offre", "Offre")
                 .flatMap(m -> stocks.findByMedicamentIdAndPharmacieId(m.getId(), pharmacieId)
-                        .switchIfEmpty(Mono.defer(() -> stocks.save(Stock.nouveau(m.getId(), pharmacieId))))
+                        .switchIfEmpty(Mono.defer(() -> creerSiAbsente
+                                ? stocks.save(Stock.nouveauInactif(m.getId(), pharmacieId))
+                                : Mono.error(new IntrouvableException("Aucune offre pour ce médicament"))))
                         .map(s -> new OffreDetaillee(m, s))));
     }
 

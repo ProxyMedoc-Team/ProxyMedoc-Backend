@@ -53,7 +53,9 @@ public class OffreController {
             Integer quantiteInitiale,
             Integer seuilAlerte,
             Boolean publiee,
-            Boolean delivrable) {
+            Boolean delivrable,
+            /** Unité dans laquelle l'offre est vendue (boîte, flacon…) : requise pour couvrir une ordonnance. */
+            String uniteVente) {
 
         NouvelleOffre versDomaine() {
             Medicament m = new Medicament();
@@ -65,11 +67,11 @@ public class OffreController {
             m.setExigeOrdonnance(exigeOrdonnance);
             m.setImageUrl(imageUrl);
             m.setNoticeUrl(noticeUrl);
-            return new NouvelleOffre(m, prix, quantiteInitiale, seuilAlerte, publiee, delivrable);
+            return new NouvelleOffre(m, prix, quantiteInitiale, seuilAlerte, publiee, delivrable, uniteVente);
         }
     }
 
-    public record ModificationRequest(Long prix, Boolean publiee, Boolean delivrable, Integer seuilAlerte) {
+    public record ModificationRequest(Long prix, Boolean publiee, Boolean delivrable, Integer seuilAlerte, String uniteVente) {
     }
 
     /** type : ENTREE, SORTIE (quantité &gt; 0), AJUSTEMENT (signé, ≠ 0), INVENTAIRE (quantité comptée). */
@@ -101,11 +103,11 @@ public class OffreController {
         return courant.requis().flatMap(u -> offres.monOffre(u, id)).map(Payloads::offreOfficine);
     }
 
-    /** Prix, visibilité (publiee), délivrabilité et seuil d'alerte ; le stock passe par /mouvements. */
+    /** Prix, unité de vente, visibilité (publiee), délivrabilité et seuil d'alerte ; le stock passe par /mouvements. */
     @PatchMapping("/offres/{id}")
     public Mono<Map<String, Object>> modifier(@PathVariable Long id, @RequestBody ModificationRequest r) {
         return courant.requis()
-                .flatMap(u -> offres.modifier(u, id, new ModificationOffre(r.prix(), r.publiee(), r.delivrable(), r.seuilAlerte())))
+                .flatMap(u -> offres.modifier(u, id, new ModificationOffre(r.prix(), r.publiee(), r.delivrable(), r.seuilAlerte(), r.uniteVente())))
                 .map(Payloads::offreOfficine);
     }
 

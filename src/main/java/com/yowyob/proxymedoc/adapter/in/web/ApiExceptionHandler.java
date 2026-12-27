@@ -25,6 +25,7 @@ import com.yowyob.proxymedoc.domain.exception.IdentifiantsInvalidesException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.exception.ServiceIndisponibleException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
+import com.yowyob.proxymedoc.domain.exception.TropDeDemandesException;
 import com.yowyob.proxymedoc.domain.exception.TypeFichierRefuseException;
 import reactor.core.publisher.Mono;
 
@@ -71,6 +72,14 @@ public class ApiExceptionHandler {
     @ExceptionHandler(ServerWebInputException.class)
     public Mono<ResponseEntity<Map<String, Object>>> entree(ServerWebInputException e) {
         return reponse(HttpStatus.BAD_REQUEST, "REQUETE_INVALIDE", e.getReason() == null ? "Requête invalide." : e.getReason(), null);
+    }
+
+    /** Seuil de demandes dépassé : 429, avec l'attente en secondes dans Retry-After. */
+    @ExceptionHandler(TropDeDemandesException.class)
+    public Mono<ResponseEntity<Map<String, Object>>> tropDeDemandes(TropDeDemandesException e) {
+        String attente = String.valueOf(e.reessayerDansSecondes());
+        return reponse(HttpStatus.TOO_MANY_REQUESTS, "TROP_DE_DEMANDES", e.getMessage(), Map.of("reessayerDansSecondes", attente))
+                .map(r -> ResponseEntity.status(r.getStatusCode()).header("Retry-After", attente).body(r.getBody()));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

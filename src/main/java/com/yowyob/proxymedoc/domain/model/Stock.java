@@ -42,6 +42,12 @@ public class Stock {
     private LocalDate dateMaj;
     /** Dernière mise à jour (prix, visibilité ou stock), montrée au public. */
     private LocalDateTime majLe;
+    /**
+     * Unité dans laquelle l'offre est vendue et son prix exprimé (boîte, flacon, tube…). Une ligne
+     * d'ordonnance n'est couverte (REC-03) que par une offre vendue dans la même unité ; sans unité
+     * renseignée, l'offre ne couvre aucune ligne.
+     */
+    private String uniteVente;
 
     public static Stock nouveau(Long medicamentId, Long pharmacieId) {
         Stock s = new Stock();
@@ -56,6 +62,17 @@ public class Stock {
         s.active = true;
         s.prixMaj = LocalDateTime.now();
         s.toucher();
+        return s;
+    }
+
+    /**
+     * Offre créée INACTIVE pour une fiche qui n'en avait pas, lors d'une écriture explicite (prix,
+     * mouvement). Elle n'est ni visible ni réservable : seule la réactivation la rend active, comme
+     * la création d'une offre, et ce sont ces seuls chemins qui comptent dans la limite du plan.
+     */
+    public static Stock nouveauInactif(Long medicamentId, Long pharmacieId) {
+        Stock s = nouveau(medicamentId, pharmacieId);
+        s.active = false;
         return s;
     }
 
@@ -161,6 +178,33 @@ public class Stock {
             seuilAlerte = seuil;
         }
         toucher();
+    }
+
+    /** null = inchangée. */
+    public void definirUniteVente(String unite) {
+        if (unite == null) {
+            return;
+        }
+        String u = unite.trim().replaceAll("\\s+", " ");
+        if (u.isEmpty() || u.length() > 30) {
+            throw new IllegalArgumentException("L'unité de vente doit faire entre 1 et 30 caractères (boîte, flacon, tube…)");
+        }
+        if (!u.equals(uniteVente)) {
+            uniteVente = u;
+            toucher();
+        }
+    }
+
+    /** REC-03 : l'offre est vendue dans cette unité (comparaison sans accents, casse ni pluriel). */
+    public boolean estVendueEn(String unite) {
+        return uniteVente != null && unite != null && !normaliserUnite(unite).isEmpty()
+                && normaliserUnite(uniteVente).equals(normaliserUnite(unite));
+    }
+
+    /** « Boîtes » = « boite », « Flacon » = « flacons ». */
+    static String normaliserUnite(String unite) {
+        String u = com.yowyob.proxymedoc.domain.service.Texte.normaliser(unite).replaceAll("\\s+", " ");
+        return u.length() > 1 && (u.endsWith("s") || u.endsWith("x")) ? u.substring(0, u.length() - 1) : u;
     }
 
     public void desactiver() {
@@ -299,5 +343,13 @@ public class Stock {
 
     public void setMajLe(LocalDateTime majLe) {
         this.majLe = majLe;
+    }
+
+    public String getUniteVente() {
+        return uniteVente;
+    }
+
+    public void setUniteVente(String uniteVente) {
+        this.uniteVente = uniteVente;
     }
 }

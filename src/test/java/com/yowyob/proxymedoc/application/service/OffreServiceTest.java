@@ -82,7 +82,7 @@ class OffreServiceTest {
 
     @Test
     void unPharmacienNeTouchePasLOffreDUneAutreOfficine() {
-        StepVerifier.create(service.modifier(pharmacien(3, 99L), 5L, new ModificationOffre(100L, null, null, null)))
+        StepVerifier.create(service.modifier(pharmacien(3, 99L), 5L, new ModificationOffre(100L, null, null, null, null)))
                 // IDN-07 : l'offre d'une autre officine est masquée (404).
                 .expectError(com.yowyob.proxymedoc.domain.exception.RessourceMasqueeException.class).verify();
         StepVerifier.create(service.desactiver(patient(1), 5L)).expectError(AccesRefuseException.class).verify();
@@ -90,12 +90,12 @@ class OffreServiceTest {
 
     @Test
     void laModificationNeChangeQueLesChampsFournis() {
-        var o = service.modifier(pharmacien(2, 10L), 5L, new ModificationOffre(1000L, null, false, null)).block();
+        var o = service.modifier(pharmacien(2, 10L), 5L, new ModificationOffre(1000L, null, false, null, null)).block();
         assertThat(o.stock().getPrixUnitaire()).isEqualTo(1000);
         assertThat(o.stock().estDelivrable()).isFalse();
         assertThat(o.stock().estPubliee()).isTrue();
         assertThat(o.stock().physique()).isEqualTo(20);
-        StepVerifier.create(service.modifier(pharmacien(2, 10L), 5L, new ModificationOffre(null, null, null, null)))
+        StepVerifier.create(service.modifier(pharmacien(2, 10L), 5L, new ModificationOffre(null, null, null, null, null)))
                 .expectError(IllegalArgumentException.class).verify();
     }
 
@@ -104,7 +104,7 @@ class OffreServiceTest {
         Medicament doublon = new Medicament();
         doublon.setDenomination("AMOXICILLINE");
         doublon.setDosage("500 MG");
-        StepVerifier.create(service.creer(pharmacien(2, 10L), new NouvelleOffre(doublon, 900L, 0, null, null, null)))
+        StepVerifier.create(service.creer(pharmacien(2, 10L), new NouvelleOffre(doublon, 900L, 0, null, null, null, null)))
                 .expectErrorMatches(e -> e.getMessage().contains("existe déjà")).verify();
         verify(medicaments, never()).save(any());
     }
@@ -114,11 +114,30 @@ class OffreServiceTest {
         Medicament neuf = new Medicament();
         neuf.setDenomination("Vitamine C");
         neuf.setDosage("1 g");
-        var o = service.creer(pharmacien(2, 10L), new NouvelleOffre(neuf, 3000L, null, 4, false, null)).block();
+        var o = service.creer(pharmacien(2, 10L), new NouvelleOffre(neuf, 3000L, null, 4, false, null, "Boîte")).block();
         assertThat(o.medicament().getPharmacieId()).isEqualTo(10L);
         assertThat(o.stock().estPubliee()).isFalse();
         assertThat(o.stock().seuil()).isEqualTo(4);
-        StepVerifier.create(service.creer(pharmacien(2, 10L), new NouvelleOffre(neuf, null, 0, null, null, null)))
+        assertThat(o.stock().getUniteVente()).isEqualTo("Boîte");
+        StepVerifier.create(service.creer(pharmacien(2, 10L), new NouvelleOffre(neuf, null, 0, null, null, null, null)))
                 .expectError(IllegalArgumentException.class).verify();
+    }
+
+    /** Revue blocs 1-2 : une fiche sans offre ne devient jamais une offre active en douce. */
+    @Test
+    void uneFicheSansOffre_lectureEn404_ecritureCreeUneOffreInactive() {
+        Medicament orphelin = medicament(8, 10L, "Métronidazole", "250 mg");
+        when(medicaments.findById(8L)).thenReturn(Mono.just(orphelin));
+        when(stocks.findByMedicamentIdAndPharmacieId(8L, 10L)).thenReturn(Mono.empty());
+
+        StepVerifier.create(service.monOffre(pharmacien(2, 10L), 8L)).expectError(IntrouvableException.class).verify();
+        StepVerifier.create(service.mouvements(pharmacien(2, 10L), 8L, Pagination.de(0, 20)))
+                .expectError(IntrouvableException.class).verify();
+        StepVerifier.create(service.desactiver(pharmacien(2, 10L), 8L)).expectError(IntrouvableException.class).verify();
+        verify(stocks, never()).save(any());
+
+        var o = service.modifier(pharmacien(2, 10L), 8L, new ModificationOffre(700L, null, null, null, null)).block();
+        assertThat(o.stock().estActive()).isFalse();
+        assertThat(o.stock().getPrixUnitaire()).isEqualTo(700);
     }
 }

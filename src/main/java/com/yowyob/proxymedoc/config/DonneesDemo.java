@@ -154,6 +154,8 @@ public class DonneesDemo implements ApplicationRunner {
                     return medicaments.save(m).flatMap(saved -> {
                         Stock s = Stock.nouveau(saved.getId(), pharmacieId);
                         s.modifierOffre((long) offre.prix(), null, null, offre.seuil());
+                        // Démonstration : comprimés et gélules, vendus à la boîte.
+                        s.definirUniteVente("boîte");
                         // Bloc 2 : le stock initial passe par un mouvement, comme tout changement de stock.
                         return stocks.save(s)
                                 .flatMap(st -> gestion.appliquer(st, saved, MouvementStock.Demande.de(TypeMouvement.ENTREE,
