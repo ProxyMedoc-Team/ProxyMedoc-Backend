@@ -26,8 +26,8 @@ Statut : **proposition à valider** avant la déclaration sur DevStarter.
   - un compteur par mois (`rate`) compte les objets créés pendant la période, même s'ils sont annulés ensuite.
 - **Officine sans organisation Kernel :**
   - quand la création de l'organisation Kernel échoue, ou qu'elle n'est pas tentée faute de jeton, l'inscription aboutit quand même, avec `organisation_id` vide (`ProfilService.rattacherOrganisation`) ;
-  - une telle officine ne peut être rattachée à aucun plan ;
-  - un rattrapage est à prévoir, qui recrée l'organisation manquante. Il n'est pas encore codé.
+  - une telle officine ne peut être rattachée à aucun plan tant que son organisation n'existe pas ;
+  - depuis la PR #21, un rattrapage recrée l'organisation manquante à chaque connexion d'un titulaire ou d'un demandeur de l'officine (`ProfilService.rattraperOrganisations`, lancé en arrière-plan par `POST /api/auth/login`). Un échec est journalisé et retenté à la connexion suivante.
 
 ## Tableau des compteurs
 
@@ -52,15 +52,16 @@ Pour chaque compteur, le dossier pose trois questions :
    ```sql
    SELECT count(*) FROM stock WHERE pharmacie_id = :officine AND active;
    ```
-   La limite se contrôle **partout où une offre devient active**. Dans le code actuel, ce sont :
+   La limite se contrôle **partout où une offre devient active**. Depuis la PR #21, ce sont seulement :
    - la création d'une offre : `POST /api/officine/offres` (`OffreService.creer`) ;
    - la réactivation : `POST /api/officine/offres/{id}/reactiver` (`OffreService.reactiver`) ;
    - les anciennes routes de création : `POST /api/medicaments` et `POST /api/medicaments/with-files` (`CatalogueService.creer`) ;
-   - l'ancienne mise à jour du stock : `PUT /api/medicaments/{id}/stock` (`CatalogueService.majStock`), qui crée une offre active si le médicament n'en a pas encore ;
-   - l'enregistrement d'un stock manquant dans `OffreService.offreDe`, qui crée lui aussi une offre active quand le médicament n'en a pas. Il est appelé par toutes les routes `/api/officine/offres/{id}`, **y compris la simple lecture** `GET /api/officine/offres/{id}`, ainsi que par `PATCH`, `/desactiver`, `/reactiver` et `/mouvements` ;
    - les données de démonstration (`DonneesDemo`), à ne pas contrôler.
 
-   Les deux chemins qui créent un stock manquant ne correspondent pas à un ajout voulu par le titulaire : les refuser en 402 n'aurait pas de sens, surtout pour une lecture. Il faudra plutôt qu'ils ne créent plus d'offre active.
+   Les chemins qui enregistrent un stock manquant ne comptent plus :
+   - l'ancienne mise à jour du stock, `PUT /api/medicaments/{id}/stock` (`CatalogueService.majStock`), crée l'offre **inactive** ;
+   - dans `OffreService.offreDe`, une écriture (`PATCH /api/officine/offres/{id}` ou `POST .../mouvements`) crée l'offre **inactive**, que seule la réactivation rend active ;
+   - une lecture (`GET /api/officine/offres/{id}`, `GET .../mouvements`) ou une désactivation ne crée plus rien et répond 404 quand le médicament n'a pas d'offre.
 2. **Interface :** le bouton « Ajouter un médicament » est désactivé, avec le message de la réponse 402. Les offres déjà présentes restent visibles et modifiables, mais une offre désactivée ne peut plus être réactivée.
 3. **Aucune donnée ne manque.**
 
@@ -128,9 +129,26 @@ Pour chaque compteur, le dossier pose trois questions :
 - **Recherches et alertes des patients** : on ne limite pas les patients (règle de santé).
 - **Signalements** : les limiter empêcherait les patients de signaler un problème.
 
-## Questions à poser à l'équipe Yowyob
-1. **Plan :** `/api/client-applications/me` est appelé avec la clé de l'application. Comment préciser l'officine dont nous voulons le plan ?
-2. **SSO :** le lanceur v0.1.0 n'envoie que `organization_id` et `agency_id` à `/api/auth/sso/start`. Où et comment recevons-nous le jeton ?
-3. **Erreur 402 :** peut-elle être servie en `application/problem+json`, en gardant `limit`, `used`, `allowed` et `periodEnd` ?
-4. **Limite absente :** vaut-elle bien 0, seul `null` signifiant « sans limite » ?
-5. **Recherche :** les noms de collections sont-ils réservés par application, et quelle est la taille maximale d'un envoi `_bulk` ?
+## Questions à l'équipe Yowyob
+
+Premières réponses reçues le 27/12/2026. Les questions 1, 3 et 4 n'ont pas été comprises : elles sont reformulées ci-dessous, avec leur contexte.
+
+1. **Lire le plan d'une officine** (en attente)
+   - Le dossier (§ 1.2) indique que `GET /api/client-applications/me` rend le plan « de l'organisation courante ».
+   - Nous l'avons appelé le 26/12 sur `kernel-core-dev`, avec la clé de l'application. La réponse contient `allowedServices`, mais **aucun bloc `plan`**, et `organizationId` vaut `null`.
+   - Chez nous, chaque officine est une organisation du Kernel, et chaque officine aura son propre plan. La clé, elle, désigne l'application entière.
+   - **Question :** pour lire le plan de l'officine X, faut-il appeler cette route avec le jeton de l'utilisateur connecté, avec un en-tête qui désigne l'organisation, ou une autre route ? Et le plan est-il déjà renvoyé en développement ?
+2. **SSO** (réponse reçue)
+   - Réponse : le SSO se passe comme une connexion classique par YowAuth, à condition que nos adresses de retour soient enregistrées.
+   - Conséquence : déclarer sur DevStarter l'adresse de retour du frontend (`/auth/callback` : `http://localhost:3000/auth/callback` en développement, et l'adresse de production).
+3. **Format de l'erreur 402** (en attente)
+   - Le dossier (§ 1.4) montre le refus 402 en JSON simple : `{"error": "plan_limit_reached", "limit", "used", "allowed", "periodEnd", "message"}`.
+   - Le même dossier, en partie 2 (§ 2.8, API des partenaires), indique que les erreurs sont rendues en `application/problem+json`, avec un `code` métier et un `traceId`.
+   - **Question :** pour le 402, lequel suivre ? Notre proposition : `application/problem+json`, avec `type`, `title`, `status` et `detail`, et les champs `limit`, `used`, `allowed` et `periodEnd` en plus.
+4. **Clé absente du plan** (en attente)
+   - Exemple : le plan d'une officine contient `limits`, mais sans la clé `proxymedoc.exports.per_month`, parce que l'administrateur ne l'a pas renseignée.
+   - Le dossier dit qu'une limite absente « n'est pas infinie » et qu'il faut « la traiter comme une valeur nulle ». Mais son exemple de code (`if (limite != null && …)`) laisse alors tout passer, comme une limite `null`, qui veut dire « sans limite ».
+   - **Question :** dans ce cas, faut-il **refuser** l'export (comme si la limite valait 0), ou le **laisser passer** (comme `null`) en le journalisant ?
+5. **Recherche** (réponse partielle)
+   - Réponse : les noms de collections sont propres à chaque application, et il faut suivre la règle de nommage du cahier.
+   - Toujours en attente : la taille maximale d'un envoi `_bulk`, et ce qui se passe si une fiche du lot échoue.
