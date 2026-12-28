@@ -48,8 +48,13 @@ public class LigneReservation {
     public Long getReservationId() { return reservationId; }
     public void setReservationId(Long reservationId) { this.reservationId = reservationId; }
     public Long getMedicamentId() { return medicamentId; }
+    public void setMedicamentId(Long medicamentId) { this.medicamentId = medicamentId; }
     public Long getLignePrescriptionId() { return lignePrescriptionId; }
+    public void setLignePrescriptionId(Long id) { this.lignePrescriptionId = id; }
     public int getQuantite() { return quantite; }
+    public void setQuantite(int quantite) { this.quantite = quantite; }
     public int getQuantiteDelivree() { return quantiteDelivree; }
+    public void setQuantiteDelivree(int q) { this.quantiteDelivree = q; }
     public Integer getPrixUnitaire() { return prixUnitaire; }
+    public void setPrixUnitaire(Integer prixUnitaire) { this.prixUnitaire = prixUnitaire; }
 }
