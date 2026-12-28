@@ -19,3 +19,5 @@ databaseChangeLog:
       file: db/changelog/009-bloc7-administration.sql
   - include:
       file: db/changelog/010-rec03-couverture.sql
+  - include:
+      file: db/changelog/011-bloc4-reservations.sql
