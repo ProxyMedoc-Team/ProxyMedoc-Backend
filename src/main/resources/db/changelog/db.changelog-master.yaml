@@ -21,3 +21,5 @@ databaseChangeLog:
       file: db/changelog/010-rec03-couverture.sql
   - include:
       file: db/changelog/011-bloc4-reservations.sql
+  - include:
+      file: db/changelog/012-bloc4-recus.sql
