@@ -17,7 +17,10 @@ import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
  * </pre>
  */
 public class Reservation {
+    private java.util.UUID prescriptionId;
 
+    public java.util.UUID getPrescriptionId() { return prescriptionId; }
+    public void setPrescriptionId(java.util.UUID prescriptionId) { this.prescriptionId = prescriptionId; }
     private Long id;
     private Long patientId;
     private Long medicamentId;

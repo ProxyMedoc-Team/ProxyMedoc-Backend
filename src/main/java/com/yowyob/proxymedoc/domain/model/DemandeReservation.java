@@ -9,6 +9,8 @@ import java.util.UUID;
 public record DemandeReservation(Long pharmacieId, List<Ligne> lignes, LocalDate dateLimite,
                                  UUID prescriptionId) {
 
+    public static final int QUANTITE_MAX_PAR_MEDICAMENT = 3;
+
     public record Ligne(Long medicamentId, int quantite, Long lignePrescriptionId) {
     }
 
@@ -16,22 +18,29 @@ public record DemandeReservation(Long pharmacieId, List<Ligne> lignes, LocalDate
         if (pharmacieId == null) {
             throw new IllegalArgumentException("La pharmacie est requise");
         }
+
         if (lignes == null || lignes.isEmpty()) {
             throw new IllegalArgumentException("Au moins un médicament est requis");
         }
+
         var vus = new HashSet<Long>();
+
         for (Ligne l : lignes) {
             if (l == null || l.medicamentId() == null) {
                 throw new IllegalArgumentException("Le médicament est requis");
             }
+
             if (!vus.add(l.medicamentId())) {
                 throw new IllegalArgumentException("Un médicament ne doit apparaître qu'une fois");
             }
-            if (l.quantite() < 1 || l.quantite() > Reservation.QUANTITE_MAX) {
+
+            if (l.quantite() < 1 || l.quantite() > QUANTITE_MAX_PAR_MEDICAMENT) {
                 throw new IllegalArgumentException(
-                        "La quantité doit être comprise entre 1 et " + Reservation.QUANTITE_MAX);
+                        "La quantité doit être comprise entre 1 et "
+                                + QUANTITE_MAX_PAR_MEDICAMENT + " boîtes par médicament");
             }
         }
+
         if (dateLimite == null || dateLimite.isBefore(aujourdHui)
                 || dateLimite.isAfter(aujourdHui.plusDays(Reservation.DUREE_MAX_JOURS))) {
             throw new IllegalArgumentException("La date limite doit être comprise entre aujourd'hui et "

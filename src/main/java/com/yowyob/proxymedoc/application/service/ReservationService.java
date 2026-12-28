@@ -3,6 +3,7 @@ package com.yowyob.proxymedoc.application.service;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +42,14 @@ public class ReservationService implements ReservationsUseCase {
     private final EvenementsPort evenements;
     private final TransactionalOperator transaction;
 
+    private LiberationLignes liberation;
+
+    @Autowired
+    public void setLiberation(LiberationLignes liberation) {
+        this.liberation = liberation;
+    }
+
+    @Autowired
     public ReservationService(ReservationRepositoryPort reservations, MedicamentRepositoryPort medicaments,
                               PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks,
                               UtilisateurRepositoryPort utilisateurs, EvenementsPort evenements,
@@ -131,14 +140,33 @@ public class ReservationService implements ReservationsUseCase {
             return Mono.empty();
         }
         return switch (r.getStatut()) {
-            case REFUSEE, ANNULEE -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r));
-            case RETIREE -> stocks.consommer(r.getMedicamentId(), r.getPharmacieId(), quantite(r))
+            case REFUSEE, ANNULEE -> liberer(r);
+            case RETIREE -> refuserSiLignes(r).then(stocks.consommer(r.getMedicamentId(), r.getPharmacieId(), quantite(r)))
                     .flatMap(consomme -> consomme
                             ? Mono.<Void>empty()
                             : Mono.error(new IllegalStateException("Stock incohérent : les unités réservées "
                                     + "ne sont plus en stock pour la réservation n°" + r.getId())));
             default -> Mono.empty();
         };
+    }
+
+    private Mono<Void> liberer(Reservation r) {
+        Mono<Void> ancienne = Mono.defer(() -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r)));
+        if (liberation == null) {
+            return ancienne;
+        }
+        return liberation.liberer(r).flatMap(fait -> fait ? Mono.<Void>empty() : ancienne);
+    }
+
+    /** Une réservation à lignes se délivre par RES-04, pas par l'ancienne route. */
+    private Mono<Void> refuserSiLignes(Reservation r) {
+        if (liberation == null) {
+            return Mono.empty();
+        }
+        return liberation.aDesLignes(r).flatMap(oui -> oui
+                ? Mono.<Void>error(new com.yowyob.proxymedoc.domain.exception.TransitionInterditeException(
+                        "Cette réservation doit être délivrée par la nouvelle route"))
+                : Mono.<Void>empty());
     }
 
     private static int quantite(Reservation r) {
@@ -163,7 +191,7 @@ public class ReservationService implements ReservationsUseCase {
         LocalDate aujourdHui = LocalDate.now();
         return reservations.findByStatutInAndDateExpirationBefore(Reservation.ACTIVES, aujourdHui)
                 .filter(r -> r.expirerSiDepassee(aujourdHui))
-                .concatMap(r -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r))
+                .concatMap(r -> liberer(r)
                         .then(reservations.save(r))
                         .flatMap(saved -> evenements.publier(changement(saved)).thenReturn(saved))
                         .as(transaction::transactional)
