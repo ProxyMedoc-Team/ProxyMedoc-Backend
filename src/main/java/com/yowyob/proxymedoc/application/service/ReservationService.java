@@ -163,7 +163,7 @@ public class ReservationService implements ReservationsUseCase {
         if (liberation == null) {
             return Mono.empty();
         }
-        return liberation.aDesLignes(r).flatMap(oui -> oui
+        return liberation.exigeNouvelleRoute(r).flatMap(oui -> oui
                 ? Mono.<Void>error(new com.yowyob.proxymedoc.domain.exception.TransitionInterditeException(
                         "Cette réservation doit être délivrée par la nouvelle route"))
                 : Mono.<Void>empty());

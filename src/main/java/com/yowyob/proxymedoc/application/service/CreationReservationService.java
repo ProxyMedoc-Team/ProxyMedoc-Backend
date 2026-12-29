@@ -121,6 +121,7 @@ public class CreationReservationService {
         LigneReservation ligne = LigneReservation.creer(d.medicamentId(), d.quantite(),
                 p.stock().getPrixUnitaire(), d.lignePrescriptionId());
         ligne.setReservationId(r.getId());
+        ligne.setUniteVente(p.stock().getUniteVente());
         return stocks.bloquer(d.medicamentId(), r.getPharmacieId(), d.quantite())
                 .filter(Boolean::booleanValue)
                 .switchIfEmpty(Mono.error(new IllegalArgumentException("Le stock a changé entre-temps : réessayez")))

@@ -43,6 +43,10 @@ public class LigneReservation {
         quantiteDelivree = q;
     }
 
+    private String uniteVente;
+
+    public String getUniteVente() { return uniteVente; }
+    public void setUniteVente(String uniteVente) { this.uniteVente = uniteVente; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getReservationId() { return reservationId; }

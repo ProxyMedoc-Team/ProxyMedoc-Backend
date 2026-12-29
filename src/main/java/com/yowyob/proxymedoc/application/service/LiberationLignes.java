@@ -25,8 +25,9 @@ public class LiberationLignes {
         this.engagement = engagement;
     }
 
-    public Mono<Boolean> aDesLignes(Reservation r) {
-        return lignes.parReservation(r.getId()).hasElements();
+    public Mono<Boolean> exigeNouvelleRoute(Reservation r) {
+        return lignes.parReservation(r.getId()).collectList()
+                .map(l -> l.size() > 1 || l.stream().anyMatch(x -> x.getLignePrescriptionId() != null));
     }
 
     /** false : ancienne réservation sans ligne, à traiter comme avant. */
