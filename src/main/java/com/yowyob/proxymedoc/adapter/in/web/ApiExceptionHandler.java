@@ -109,17 +109,17 @@ public class ApiExceptionHandler {
         return reponse(HttpStatus.FORBIDDEN, "EMAIL_NON_VERIFIE", e.getMessage(), null);
     }
 
-    /** IDN-07 : refus journalisé (acteur, route, raison). */
+    /** IDN-07 : refus journalisé sans message libre. */
     @ExceptionHandler(AccesRefuseException.class)
     public Mono<ResponseEntity<Map<String, Object>>> acces(AccesRefuseException e, ServerWebExchange exchange) {
-        return JournalAcces.refus(exchange, "403", e.getMessage())
+        return JournalAcces.refus(exchange, "403")
                 .then(reponse(HttpStatus.FORBIDDEN, "ACCES_REFUSE", e.getMessage(), null));
     }
 
     /** IDN-07 : objet d'un tiers, répondu comme absent (404) mais journalisé comme un refus. */
     @ExceptionHandler(RessourceMasqueeException.class)
     public Mono<ResponseEntity<Map<String, Object>>> masquee(RessourceMasqueeException e, ServerWebExchange exchange) {
-        return JournalAcces.refus(exchange, "404-tiers", e.action() + " : " + e.getMessage())
+        return JournalAcces.refus(exchange, "404-tiers")
                 .then(reponse(HttpStatus.NOT_FOUND, "INTROUVABLE", e.getMessage(), null));
     }
 

@@ -47,11 +47,12 @@ public class PharmacieService implements PharmaciesUseCase {
     private final CartographiePort cartographie;
     private final EvenementsPort evenements;
     private final UtilisateurRepositoryPort utilisateurs;
+    private final AuditMetier audit;
 
     public PharmacieService(PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks,
                             MedicamentRepositoryPort medicaments, StockageFichiersPort fichiers,
                             CartographiePort cartographie, EvenementsPort evenements,
-                            UtilisateurRepositoryPort utilisateurs) {
+                            UtilisateurRepositoryPort utilisateurs, AuditMetier audit) {
         this.utilisateurs = utilisateurs;
         this.pharmacies = pharmacies;
         this.stocks = stocks;
@@ -59,6 +60,7 @@ public class PharmacieService implements PharmaciesUseCase {
         this.fichiers = fichiers;
         this.cartographie = cartographie;
         this.evenements = evenements;
+        this.audit = audit;
     }
 
     @Override
@@ -158,6 +160,8 @@ public class PharmacieService implements PharmaciesUseCase {
                 .flatMap(saved -> (decision == DecisionAgrement.VALIDER ? nommerTitulaire(saved) : Mono.<Void>empty())
                         .then(evenements.publier(new AgrementDecide(saved.getId(), saved.getDemandeurId(),
                                 saved.getNom(), decision, motif)))
+                        .then(audit.enregistrer(admin, "OFFICINE", saved.getId(), "PHARMACIE",
+                                saved.getId(), "AGREMENT_DECIDE", decision.depuis().name(), decision.vers().name()))
                         .thenReturn(saved));
     }
 

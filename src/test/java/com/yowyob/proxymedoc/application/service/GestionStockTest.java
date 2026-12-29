@@ -43,8 +43,12 @@ class GestionStockTest {
         mouvements = mock(MouvementStockRepositoryPort.class);
         evenements = mock(EvenementsPort.class);
         when(evenements.publier(any())).thenReturn(Mono.empty());
-        gestion = new GestionStock(stocks, mouvements, evenements);
-        when(mouvements.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
+        gestion = new GestionStock(stocks, mouvements, evenements, AuditMetierTestSupport.succes());
+        when(mouvements.save(any())).thenAnswer(inv -> {
+            var mouvement = (com.yowyob.proxymedoc.domain.model.MouvementStock) inv.getArgument(0);
+            mouvement.setId(80L);
+            return Mono.just(mouvement);
+        });
     }
 
     private Stock apres(int physique, int bloque, int seuil) {

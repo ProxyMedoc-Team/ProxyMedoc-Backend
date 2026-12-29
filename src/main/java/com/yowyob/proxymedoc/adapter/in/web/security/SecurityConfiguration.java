@@ -54,7 +54,7 @@ public class SecurityConfiguration {
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((ex, err) -> erreur(ex, HttpStatus.UNAUTHORIZED, "Authentification requise"))
                         // IDN-07 : les refus sur le rôle (règles ci-dessous) sont journalisés eux aussi.
-                        .accessDeniedHandler((ex, err) -> JournalAcces.refus(ex, "403-role", "rôle insuffisant pour cette route")
+                        .accessDeniedHandler((ex, err) -> JournalAcces.refus(ex, "403-role")
                                 .then(erreur(ex, HttpStatus.FORBIDDEN, "Accès refusé"))))
                 .authorizeExchange(a -> a
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()

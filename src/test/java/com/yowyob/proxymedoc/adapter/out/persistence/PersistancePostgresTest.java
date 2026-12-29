@@ -318,6 +318,34 @@ class PersistancePostgresTest {
     }
 
     @Test
+    void uneErreurDuJournalAnnuleLaModificationMetier() {
+        UUID id = UUID.randomUUID();
+        String avant = lireTeteAudit();
+        String nomAvant = lireNomPharmacie();
+        EvenementAudit audit = new EvenementAudit(id, client.getId().toString(), "PATIENT", null, null,
+                "PHARMACIE", officine.getId().toString(), "PHARMACIE_MODIFIEE", null, null,
+                java.time.Instant.now(), UUID.randomUUID().toString());
+        Mono<Void> actionRefusee = db.sql("UPDATE pharmacie SET nom = :nom WHERE id = :id")
+                .bind("nom", nomAvant + "-audit-failure")
+                .bind("id", officine.getId())
+                .then()
+                .then(db.sql("DELETE FROM journal_audit_chaine WHERE singleton = TRUE").then())
+                .then(journalAudit.enregistrer(audit).then());
+
+        transactions.transactional(actionRefusee)
+                .onErrorResume(erreur -> {
+                    assertThat(erreur).isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("tête de la chaîne d'audit est absente");
+                    return Mono.empty();
+                })
+                .block();
+
+        assertThat(compteAudit(id)).isZero();
+        assertThat(lireTeteAudit()).isEqualTo(avant);
+        assertThat(lireNomPharmacie()).isEqualTo(nomAvant);
+    }
+
+    @Test
     void leJournalRefuseLaSuppressionSql() {
         UUID id = UUID.randomUUID();
         journalAudit.enregistrer(evenement(id, UUID.randomUUID().toString())).block();

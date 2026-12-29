@@ -1,6 +1,7 @@
 package com.yowyob.proxymedoc.application.service;
 
 import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
+import com.yowyob.proxymedoc.application.port.out.JournalAuditPort;
 import com.yowyob.proxymedoc.domain.model.evenement.Cible;
 import static org.mockito.ArgumentMatchers.argThat;
 import com.yowyob.proxymedoc.domain.model.Role;
@@ -27,12 +28,15 @@ import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
 import com.yowyob.proxymedoc.domain.model.InfosPharmacie;
+import com.yowyob.proxymedoc.domain.model.EvenementAudit;
+import com.yowyob.proxymedoc.domain.model.EvenementAuditEnregistre;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.TypeNotification;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
+import org.mockito.ArgumentCaptor;
 
 class PharmacieServiceTest {
 
@@ -41,6 +45,7 @@ class PharmacieServiceTest {
     private EvenementsPort evenements;
     private PharmacieService service;
     private UtilisateurRepositoryPort utilisateurs;
+    private JournalAuditPort journalAudit;
     private Pharmacie pharmacie;
     private final Utilisateur pharmacien = pharmacien(2, 10L);
 
@@ -50,9 +55,12 @@ class PharmacieServiceTest {
         cartographie = mock(CartographiePort.class);
         evenements = mock(EvenementsPort.class);
         when(evenements.publier(any())).thenReturn(Mono.empty());
+        journalAudit = mock(JournalAuditPort.class);
+        when(journalAudit.enregistrer(any())).thenAnswer(inv -> Mono.just(new EvenementAuditEnregistre(
+                inv.getArgument(0), "0".repeat(64), "0".repeat(64))));
         utilisateurs = mock(UtilisateurRepositoryPort.class);
         service = new PharmacieService(pharmacies, mock(StockRepositoryPort.class), mock(MedicamentRepositoryPort.class),
-                mock(StockageFichiersPort.class), cartographie, evenements, utilisateurs);
+                mock(StockageFichiersPort.class), cartographie, evenements, utilisateurs, new AuditMetier(journalAudit));
         when(utilisateurs.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
         pharmacie = pharmacie(10, StatutPharmacie.VALIDEE);
         when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie));
@@ -100,8 +108,28 @@ class PharmacieServiceTest {
         assertThat(service.deciderAgrement(admin(3), 10L, DecisionAgrement.VALIDER, null).block().getStatut())
                 .isEqualTo(StatutPharmacie.VALIDEE);
         verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.COMPTE, "a été validée")));
+        ArgumentCaptor<EvenementAudit> evenement = ArgumentCaptor.forClass(EvenementAudit.class);
+        verify(journalAudit).enregistrer(evenement.capture());
+        assertThat(evenement.getValue().acteurId()).isEqualTo("3");
+        assertThat(evenement.getValue().objetType()).isEqualTo("PHARMACIE");
+        assertThat(evenement.getValue().objetId()).isEqualTo("10");
+        assertThat(evenement.getValue().action()).isEqualTo("AGREMENT_DECIDE");
+        assertThat(evenement.getValue().ancienStatut()).isEqualTo("EN_ATTENTE");
+        assertThat(evenement.getValue().nouveauStatut()).isEqualTo("VALIDEE");
+        assertThat(evenement.getValue().toString()).doesNotContain("nom", "motif", "licence");
         verify(pharmacies).changerStatut(eq(10L), eq(StatutPharmacie.EN_ATTENTE), eq(StatutPharmacie.VALIDEE), isNull(),
                 eq(3L), any());
+    }
+
+    @Test
+    void uneErreurDuJournalFaitEchouerLaDecision() {
+        pharmacie.setStatut(StatutPharmacie.EN_ATTENTE);
+        baseDeDonneesApplique();
+        when(journalAudit.enregistrer(any())).thenReturn(Mono.error(new IllegalStateException("journal indisponible")));
+
+        StepVerifier.create(service.deciderAgrement(admin(3), 10L, DecisionAgrement.VALIDER, null))
+                .expectErrorMessage("journal indisponible")
+                .verify();
     }
 
     @Test

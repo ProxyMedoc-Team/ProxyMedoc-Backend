@@ -48,8 +48,12 @@ class CatalogueServiceTest {
         EvenementsPort evenements = mock(EvenementsPort.class);
         when(evenements.publier(any())).thenReturn(Mono.empty());
         service = new CatalogueService(medicaments, stocks, pharmacies, mock(StockageFichiersPort.class),
-                new GestionStock(stocks, mouvements, evenements));
-        when(mouvements.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
+                new GestionStock(stocks, mouvements, evenements, AuditMetierTestSupport.succes()));
+        when(mouvements.save(any())).thenAnswer(inv -> {
+            MouvementStock mouvement = inv.getArgument(0);
+            mouvement.setId(80L);
+            return Mono.just(mouvement);
+        });
         when(pharmacies.findById(any())).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(medicaments.save(any())).thenAnswer(inv -> {
             Medicament m = inv.getArgument(0);
