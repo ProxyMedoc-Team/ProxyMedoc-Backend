@@ -106,7 +106,7 @@ public class SecurityConfiguration {
                         .pathMatchers("/api/officine", "/api/officine/**").hasRole(PHARMACIE)
                         .pathMatchers(HttpMethod.GET, "/api/recherche").permitAll()
                         // --- Parcours patient ---
-                        .pathMatchers(HttpMethod.POST, "/api/reservations", "/api/ordonnances", "/api/ordonnances-papier")
+                        .pathMatchers(HttpMethod.POST, "/api/reservations", "/api/reservations/multiple", "/api/ordonnances", "/api/ordonnances-papier")
                         .hasRole(PATIENT)
                         .pathMatchers(HttpMethod.POST, "/api/ordonnances-papier/*/verification",
                                 "/api/ordonnances/*/verification", "/api/ordonnances-papier/*/transcription",

@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import com.yowyob.proxymedoc.application.service.CreationReservationService;
+import com.yowyob.proxymedoc.domain.model.DemandeReservation;
+
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -26,7 +29,11 @@ public class ReservationController {
     private final ReservationsUseCase reservations;
     private final UtilisateurCourant courant;
 
-    public ReservationController(ReservationsUseCase reservations, UtilisateurCourant courant) {
+    private final CreationReservationService creation;
+
+    public ReservationController(ReservationsUseCase reservations, UtilisateurCourant courant,
+                                 CreationReservationService creation) {
+        this.creation = creation;
         this.reservations = reservations;
         this.courant = courant;
     }
@@ -44,6 +51,24 @@ public class ReservationController {
     @GetMapping
     public Mono<List<Map<String, Object>>> lister() {
         return courant.requis().flatMap(u -> reservations.lister(u).map(Payloads::reservation).collectList());
+    }
+
+    public record DemandeRequest(Long pharmacieId, List<DemandeReservation.Ligne> lignes,
+                                 LocalDate dateLimite, java.util.UUID prescriptionId) {
+    }
+
+    /** RES-01 : réserver plusieurs médicaments. */
+    @PostMapping("/multiple")
+    public Mono<Map<String, Object>> reserver(@RequestBody DemandeRequest r) {
+        LocalDate limite = r.dateLimite() == null ? LocalDate.now().plusDays(7) : r.dateLimite();
+        DemandeReservation demande = new DemandeReservation(r.pharmacieId(), r.lignes(), limite,
+                r.prescriptionId());
+        return courant.requis()
+                .flatMap(u -> creation.creer(u, demande))
+                .map(saved -> Map.<String, Object>of(
+                        "id", saved.getId(),
+                        "statut", saved.getStatut(),
+                        "dateLimite", saved.getDateExpiration()));
     }
 
     @PostMapping
