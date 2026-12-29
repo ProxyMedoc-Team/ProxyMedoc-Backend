@@ -158,6 +158,10 @@ public class ReservationService implements ReservationsUseCase {
         return liberation == null ? Mono.empty() : liberation.marquerRetiree(r);
     }
 
+    private Mono<Void> tracerExpiration(Reservation r) {
+        return liberation == null ? Mono.empty() : liberation.tracerExpiration(r);
+    }
+
     private Mono<Void> liberer(Reservation r) {
         Mono<Void> ancienne = Mono.defer(() -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r)));
         if (liberation == null) {
@@ -201,6 +205,7 @@ public class ReservationService implements ReservationsUseCase {
                 .filter(r -> r.expirerSiDepassee(aujourdHui))
                 .concatMap(r -> liberer(r)
                         .then(reservations.save(r))
+                        .flatMap(saved -> tracerExpiration(saved).thenReturn(saved))
                         .flatMap(saved -> evenements.publier(changement(saved)).thenReturn(saved))
                         .as(transaction::transactional)
                         .onErrorResume(e -> {

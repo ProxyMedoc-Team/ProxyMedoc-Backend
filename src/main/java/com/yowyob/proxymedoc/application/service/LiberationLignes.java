@@ -18,6 +18,9 @@ public class LiberationLignes {
     private final StockRepositoryPort stocks;
     private final PrescriptionsEngagementUseCase engagement;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.yowyob.proxymedoc.application.port.out.HistoriqueReservationPort historique;
+
     public LiberationLignes(LigneReservationRepositoryPort lignes, StockRepositoryPort stocks,
                             @Lazy PrescriptionsEngagementUseCase engagement) {
         this.lignes = lignes;
@@ -53,6 +56,11 @@ public class LiberationLignes {
                     return lignes.save(ligne);
                 })
                 .then();
+    }
+
+    public Mono<Void> tracerExpiration(Reservation r) {
+        return historique.ajouter(new com.yowyob.proxymedoc.application.port.out.HistoriqueReservationPort.Etape(
+                r.getId(), null, com.yowyob.proxymedoc.domain.model.StatutReservation.EXPIREE, null, null, null));
     }
 
     private Mono<Void> libererLigne(Reservation r, LigneReservation l) {
