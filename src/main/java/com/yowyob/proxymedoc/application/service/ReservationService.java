@@ -88,7 +88,7 @@ public class ReservationService implements ReservationsUseCase {
                             return stocks.bloquer(medicamentId, pharmacieId, reservation.getQuantite())
                                     .flatMap(bloque -> bloque
                                             ? reservations.save(reservation)
-                                                    .flatMap(saved -> evenements.publier(changement(saved))
+                                                    .flatMap(saved -> creerLigne(saved).then(evenements.publier(changement(saved)))
                                                             .thenReturn(new ReservationDetaillee(saved,
                                                                     t.getT1().getDenomination(), t.getT2().getNom(),
                                                                     patient.nomAffiche())))
@@ -143,11 +143,19 @@ public class ReservationService implements ReservationsUseCase {
             case REFUSEE, ANNULEE -> liberer(r);
             case RETIREE -> refuserSiLignes(r).then(stocks.consommer(r.getMedicamentId(), r.getPharmacieId(), quantite(r)))
                     .flatMap(consomme -> consomme
-                            ? Mono.<Void>empty()
+                            ? marquerRetiree(r)
                             : Mono.error(new IllegalStateException("Stock incohérent : les unités réservées "
                                     + "ne sont plus en stock pour la réservation n°" + r.getId())));
             default -> Mono.empty();
         };
+    }
+
+    private Mono<Void> creerLigne(Reservation r) {
+        return liberation == null ? Mono.empty() : liberation.creerLigne(r);
+    }
+
+    private Mono<Void> marquerRetiree(Reservation r) {
+        return liberation == null ? Mono.empty() : liberation.marquerRetiree(r);
     }
 
     private Mono<Void> liberer(Reservation r) {

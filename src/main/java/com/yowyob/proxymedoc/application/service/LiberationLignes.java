@@ -38,6 +38,23 @@ public class LiberationLignes {
                         .then(Mono.just(!liste.isEmpty())));
     }
 
+    /** Ancienne route : une réservation a désormais toujours sa ligne. */
+    public Mono<Void> creerLigne(Reservation r) {
+        LigneReservation ligne = LigneReservation.creer(r.getMedicamentId(), r.getQuantite(), null, null);
+        ligne.setReservationId(r.getId());
+        return lignes.save(ligne).then();
+    }
+
+    /** Ancienne route : retrait complet. */
+    public Mono<Void> marquerRetiree(Reservation r) {
+        return lignes.parReservation(r.getId())
+                .concatMap(ligne -> {
+                    ligne.setQuantiteDelivree(ligne.getQuantite());
+                    return lignes.save(ligne);
+                })
+                .then();
+    }
+
     private Mono<Void> libererLigne(Reservation r, LigneReservation l) {
         Mono<Void> stock = stocks.liberer(l.getMedicamentId(), r.getPharmacieId(), l.getQuantite()).then();
         if (l.getLignePrescriptionId() == null) {
