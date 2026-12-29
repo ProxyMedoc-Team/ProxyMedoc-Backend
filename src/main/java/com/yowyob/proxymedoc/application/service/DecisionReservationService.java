@@ -59,10 +59,19 @@ public class DecisionReservationService {
                 .flatMap(d -> tracer(id, officine, ancien, StatutReservation.REFUSEE, motif)));
     }
 
+    /** RES-03 : VALIDE → EN_PREPARATION → PRETE. */
+    @Transactional
+    public Mono<Void> avancer(Long id, Utilisateur officine, StatutReservation nouveau) {
+        StatutReservation ancien = nouveau == StatutReservation.PRETE
+                ? StatutReservation.EN_PREPARATION : StatutReservation.VALIDE;
+        return reservations.changerStatut(id, officine, nouveau, null)
+                .flatMap(d -> tracer(id, officine, ancien, nouveau, null));
+    }
+
     /** Le code n'est donné qu'au patient de la réservation. */
     public Mono<String> code(Long id, Utilisateur patient) {
         return db.sql("SELECT code_retrait FROM reservation WHERE id = :id AND patient_id = :patient "
-                        + "AND statut = 'VALIDE' AND code_retrait IS NOT NULL")
+                        + "AND statut IN ('VALIDE', 'EN_PREPARATION', 'PRETE') AND code_retrait IS NOT NULL")
                 .bind("id", id)
                 .bind("patient", patient.getId())
                 .map((row, meta) -> row.get("code_retrait", String.class))

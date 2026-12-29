@@ -5,6 +5,7 @@ import java.util.Map;
 import org.springframework.web.bind.annotation.*;
 import com.yowyob.proxymedoc.adapter.in.web.security.UtilisateurCourant;
 import com.yowyob.proxymedoc.application.service.DecisionReservationService;
+import com.yowyob.proxymedoc.domain.model.StatutReservation;
 import reactor.core.publisher.Mono;
 
 @RestController
@@ -37,6 +38,22 @@ public class DecisionReservationController {
         return courant.requis()
                 .flatMap(u -> decisions.refuser(id, u, r.motif()))
                 .thenReturn(Map.<String, Object>of("id", id, "statut", "REFUSEE"));
+    }
+
+    @PostMapping("/preparer")
+    public Mono<Map<String, Object>> preparer(@PathVariable Long id) {
+        return avancer(id, StatutReservation.EN_PREPARATION);
+    }
+
+    @PostMapping("/prete")
+    public Mono<Map<String, Object>> prete(@PathVariable Long id) {
+        return avancer(id, StatutReservation.PRETE);
+    }
+
+    private Mono<Map<String, Object>> avancer(Long id, StatutReservation statut) {
+        return courant.requis()
+                .flatMap(u -> decisions.avancer(id, u, statut))
+                .thenReturn(Map.<String, Object>of("id", id, "statut", statut));
     }
 
     @GetMapping("/code")

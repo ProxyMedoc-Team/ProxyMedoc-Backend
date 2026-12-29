@@ -125,6 +125,9 @@ public final class MessagesNeutres {
             case EXPIREE -> List.of(compte(e.patientId(), TypeNotification.RESERVATION,
                     "Votre réservation " + n + " a expiré sans être retirée."));
             case RETIREE -> List.of();
+            case EN_PREPARATION -> List.of();
+            case PRETE -> List.of(compte(e.patientId(), TypeNotification.RESERVATION,
+                    "Votre réservation " + n + " est prête à retirer."));
         };
     }
 
