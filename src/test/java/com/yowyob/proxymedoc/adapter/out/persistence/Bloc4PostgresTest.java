@@ -175,4 +175,49 @@ class Bloc4PostgresTest {
                     assertThat(l.toString()).contains("Amoxicilline");
                 });
     }
+
+    @Autowired private com.yowyob.proxymedoc.application.service.DecisionReservationService decisions;
+    @Autowired private com.yowyob.proxymedoc.application.service.AnnulationReservationService annulations;
+
+    @Test
+    void leRefusLibereLeStock() {
+        enStock(5);
+        Reservation r = reserver(client, 2).block();
+        Utilisateur pharmacien = com.yowyob.proxymedoc.domain.model.Fixtures.pharmacien(0, officine.getId());
+        pharmacien.setId(null);
+        String unique = UUID.randomUUID().toString();
+        pharmacien.setKernelSubject(unique);
+        pharmacien.setEmail(unique + "@test.cm");
+
+        decisions.refuser(r.getId(), utilisateurs.save(pharmacien).block(), "Rupture").block();
+
+        assertThat(bloque()).isZero();
+    }
+
+    @Test
+    void uneOrdonnanceCloseAnnuleLaReservationUneSeuleFois() {
+        enStock(5);
+        reserver(compte(), 1).block();
+        Reservation r = reserver(client, 2).block();
+        UUID ordonnance = UUID.randomUUID();
+        db.sql("INSERT INTO prescription (id, medecin_id, patient_id, statut, date_creation) "
+                        + "VALUES (:id, :medecin, :patient, 'BROUILLON', now())")
+                .bind("id", ordonnance)
+                .bind("medecin", compte().getId())
+                .bind("patient", client.getId())
+                .then().block();
+        db.sql("UPDATE reservation SET prescription_id = :p WHERE id = :id")
+                .bind("p", ordonnance)
+                .bind("id", r.getId())
+                .then().block();
+        var evenement = new com.yowyob.proxymedoc.domain.model.evenement.EvenementSortant(1L,
+                "PrescriptionCloturee",
+                new PrescriptionCloturee(ordonnance, StatutPrescription.ANNULEE, null, "ORD-TEST", client.getId()), 0);
+
+        annulations.recevoir(evenement).block();
+        annulations.recevoir(evenement).block();
+
+        assertThat(bloque()).isEqualTo(1);
+        assertThat(historique.parReservation(r.getId()).collectList().block()).hasSize(2);
+    }
 }
