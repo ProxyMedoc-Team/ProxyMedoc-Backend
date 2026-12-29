@@ -23,6 +23,13 @@ public class SuiviReservationController {
         return courant.requis().flatMap(u -> suivi.detail(id, u));
     }
 
+    @GetMapping("/reservations/suivi")
+    public Mono<Map<String, Object>> liste(@RequestParam(name = "statut", required = false) String statut,
+                                           @RequestParam(name = "page", defaultValue = "0") int page,
+                                           @RequestParam(name = "taille", defaultValue = "20") int taille) {
+        return courant.requis().flatMap(u -> suivi.liste(u, statut, page, taille));
+    }
+
     @GetMapping("/recus")
     public Mono<Map<String, Object>> recus(@RequestParam(name = "page", defaultValue = "0") int page,
                                            @RequestParam(name = "taille", defaultValue = "20") int taille) {

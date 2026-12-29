@@ -41,6 +41,42 @@ public class SuiviReservationService {
                         }));
     }
 
+    /** RES-07 : liste paginée avec tous les médicaments. L'administrateur voit tout. */
+    public Mono<Map<String, Object>> liste(Utilisateur u, String statut, int page, int taille) {
+        int p = Math.max(page, 0);
+        int t = Math.min(Math.max(taille, 1), 100);
+        boolean admin = "ADMIN".equalsIgnoreCase(String.valueOf(u.getRole()));
+        String conditions = (admin ? "1 = 1" : filtre(u))
+                + (statut == null || statut.isBlank() ? "" : " AND statut = :statut");
+
+        DatabaseClient.GenericExecuteSpec selection = db.sql("SELECT id, statut, version, date_reservation, "
+                + "date_expiration, date_retrait FROM reservation WHERE " + conditions
+                + " ORDER BY id DESC LIMIT " + t + " OFFSET " + (long) p * t);
+        DatabaseClient.GenericExecuteSpec comptage = db.sql("SELECT COUNT(*) AS total FROM reservation WHERE "
+                + conditions);
+        if (!admin) {
+            Long acteur = u.estPatient() || u.getPharmacieId() == null ? u.getId() : u.getPharmacieId();
+            selection = selection.bind("acteur", acteur);
+            comptage = comptage.bind("acteur", acteur);
+        }
+        if (statut != null && !statut.isBlank()) {
+            selection = selection.bind("statut", statut.trim().toUpperCase());
+            comptage = comptage.bind("statut", statut.trim().toUpperCase());
+        }
+        Mono<List<Map<String, Object>>> contenu = selection.fetch().all()
+                .concatMap(r -> liste("SELECT l.medicament_id, m.denomination, l.quantite, l.quantite_delivree "
+                        + "FROM reservation_ligne l JOIN medicament m ON m.id = l.medicament_id "
+                        + "WHERE l.reservation_id = :id ORDER BY l.id", ((Number) r.get("id")).longValue())
+                        .map(lignes -> {
+                            r.put("lignes", lignes);
+                            return r;
+                        }))
+                .collectList();
+        Mono<Long> total = comptage.map((row, meta) -> row.get("total", Long.class)).one();
+        return Mono.zip(contenu, total).map(z -> Map.<String, Object>of(
+                "contenu", z.getT1(), "page", p, "taille", t, "total", z.getT2()));
+    }
+
     public Mono<Map<String, Object>> recus(Utilisateur u, int page, int taille) {
         int p = Math.max(page, 0);
         int t = Math.min(Math.max(taille, 1), 100);
