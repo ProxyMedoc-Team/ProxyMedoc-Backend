@@ -27,3 +27,5 @@ databaseChangeLog:
       file: db/changelog/013-bloc4-reservation-ordonnance.sql
   - include:
       file: db/changelog/015-bloc4-relecture.sql
+  - include:
+      file: db/changelog/014-bloc4-retrait.sql
