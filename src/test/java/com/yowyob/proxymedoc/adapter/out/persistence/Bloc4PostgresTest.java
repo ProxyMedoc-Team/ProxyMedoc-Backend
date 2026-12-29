@@ -220,4 +220,26 @@ class Bloc4PostgresTest {
         assertThat(bloque()).isEqualTo(1);
         assertThat(historique.parReservation(r.getId()).collectList().block()).hasSize(2);
     }
+
+    @Test
+    void uneExpirationLibereLeStockUneSeuleFois() {
+        enStock(5);
+        reserver(compte(), 1).block();
+        Reservation r = reserver(client, 2).block();
+        db.sql("UPDATE reservation SET date_expiration = :hier WHERE id = :id")
+                .bind("hier", LocalDate.now().minusDays(1))
+                .bind("id", r.getId())
+                .then().block();
+
+        reservations.expirerEchues().block();
+        reservations.expirerEchues().block();
+        Boolean refusee = reservations.changerStatut(r.getId(), client, StatutReservation.ANNULEE, null)
+                .map(x -> false)
+                .onErrorResume(e -> Mono.just(true))
+                .block();
+
+        assertThat(refusee).isTrue();
+        assertThat(bloque()).isEqualTo(1);
+        assertThat(historique.parReservation(r.getId()).collectList().block()).hasSize(2);
+    }
 }
