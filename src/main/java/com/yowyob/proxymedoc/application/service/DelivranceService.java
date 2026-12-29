@@ -23,7 +23,7 @@ import reactor.core.publisher.Mono;
 @Service
 public class DelivranceService {
 
-    public record Demande(String codeRetrait, ModeReglement mode, String reference,
+    public record Demande(Long version, String codeRetrait, ModeReglement mode, String reference,
                           List<Quantite> lignes) {
     }
 
