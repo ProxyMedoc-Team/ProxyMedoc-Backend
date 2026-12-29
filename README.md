@@ -98,6 +98,9 @@ Créer un compte avec `POST /api/auth/register` (voir API_ROUTES.md), puis se co
   `src/main/resources/db/changelog/` (ne jamais modifier un fichier déjà fusionné), ajouté à
   `db.changelog-master.yaml`.
 
+Le socle technique d'audit AUD-01 et ses limites de droits PostgreSQL sont décrits dans
+[docs/AUDIT.md](docs/AUDIT.md).
+
 ## Portage de l'ancien backend ProxyMédoc
 
 Ce projet reprend l'ancien backend Spring MVC/JPA/MySQL dans le squelette DevStarter

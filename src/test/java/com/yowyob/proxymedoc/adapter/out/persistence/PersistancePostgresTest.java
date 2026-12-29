@@ -13,17 +13,23 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.yowyob.proxymedoc.application.context.CorrelationId;
 import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.JournalAuditPort;
 import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.ReservationRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
 import com.yowyob.proxymedoc.domain.model.Medicament;
+import com.yowyob.proxymedoc.domain.model.EvenementAudit;
+import com.yowyob.proxymedoc.domain.model.EvenementAuditEnregistre;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Reservation;
@@ -70,6 +76,9 @@ class PersistancePostgresTest {
     @Autowired private ReservationRepositoryPort reservations;
     @Autowired private OrdonnanceRepositoryPort ordonnances;
     @Autowired private com.yowyob.proxymedoc.application.port.out.MembreOfficineRepositoryPort membres;
+    @Autowired private JournalAuditPort journalAudit;
+    @Autowired private DatabaseClient db;
+    @Autowired private TransactionalOperator transactions;
 
     private Pharmacie officine;
     private Utilisateur client;
@@ -251,5 +260,96 @@ class PersistancePostgresTest {
         assertThat(relu.getRole()).isEqualTo(com.yowyob.proxymedoc.domain.model.Role.PATIENT);
         assertThat(relu.getPharmacieId()).isNull();
         assertThat(relu.getContexteActif()).isEqualTo("OFFICINE:" + officine.getId());
+    }
+
+    @Test
+    void leJournalPersisteUneListeBlancheEtUneEmpreinteVerifiable() {
+        UUID id = UUID.randomUUID();
+        String correlation = UUID.randomUUID().toString();
+        EvenementAuditEnregistre ajoute = journalAudit.enregistrer(evenement(id, null))
+                .contextWrite(context -> context.put(CorrelationId.CONTEXT_KEY, correlation))
+                .block();
+
+        assertThat(ajoute.evenement().correlationId()).isEqualTo(correlation);
+        assertThat(ajoute.empreintePrecedente()).hasSize(64);
+        assertThat(ajoute.empreinte()).isEqualTo(
+                com.yowyob.proxymedoc.domain.model.EmpreinteAudit.calculer(
+                        ajoute.evenement(), ajoute.empreintePrecedente()));
+
+        String colonnes = db.sql("""
+                SELECT string_agg(column_name, ',' ORDER BY ordinal_position) AS colonnes
+                  FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = 'journal_audit'
+                """)
+                .map((row, metadata) -> row.get("colonnes", String.class))
+                .one().block();
+        assertThat(colonnes).isEqualTo("id,acteur_id,role,contexte_type,contexte_id,objet_type,objet_id,action,"
+                + "ancien_statut,nouveau_statut,date_utc,correlation_id,empreinte_precedente,empreinte");
+
+        String persiste = db.sql("SELECT empreinte FROM journal_audit WHERE id = :id")
+                .bind("id", id)
+                .map((row, metadata) -> row.get("empreinte", String.class))
+                .one().block();
+        assertThat(persiste).isEqualTo(ajoute.empreinte());
+    }
+
+    @Test
+    void auditEtModificationMetierSontAnnulesAvecLaTransactionAppelante() {
+        UUID id = UUID.randomUUID();
+        String avant = lireTeteAudit();
+        String nomAvant = lireNomPharmacie();
+        EvenementAudit audit = new EvenementAudit(id, client.getId().toString(), "PATIENT", null, null,
+                "PHARMACIE", officine.getId().toString(), "PHARMACIE_MODIFIEE", null, null,
+                java.time.Instant.now(), UUID.randomUUID().toString());
+        Mono<Void> actionAnnulee = db.sql("UPDATE pharmacie SET nom = :nom WHERE id = :id")
+                .bind("nom", nomAvant + "-rollback")
+                .bind("id", officine.getId())
+                .then()
+                .then(journalAudit.enregistrer(audit).then())
+                .then(Mono.error(new IllegalStateException("rollback de test")));
+
+        transactions.transactional(actionAnnulee)
+                .onErrorResume(IllegalStateException.class, erreur -> Mono.empty())
+                .block();
+
+        assertThat(compteAudit(id)).isZero();
+        assertThat(lireTeteAudit()).isEqualTo(avant);
+        assertThat(lireNomPharmacie()).isEqualTo(nomAvant);
+    }
+
+    @Test
+    void leJournalRefuseLaSuppressionSql() {
+        UUID id = UUID.randomUUID();
+        journalAudit.enregistrer(evenement(id, UUID.randomUUID().toString())).block();
+
+        assertThatThrownBy(() -> db.sql("DELETE FROM journal_audit WHERE id = :id")
+                .bind("id", id).then().block()).isInstanceOf(RuntimeException.class);
+        assertThat(compteAudit(id)).isEqualTo(1);
+    }
+
+    private static EvenementAudit evenement(UUID id, String correlationId) {
+        return new EvenementAudit(id, "123", "PATIENT", "OFFICINE",
+                UUID.randomUUID().toString(), "RESERVATION", UUID.randomUUID().toString(),
+                "RESERVATION_CREEE", null, "OUVERTE", java.time.Instant.now(), correlationId);
+    }
+
+    private long compteAudit(UUID id) {
+        return db.sql("SELECT count(*) AS nombre FROM journal_audit WHERE id = :id")
+                .bind("id", id)
+                .map((row, metadata) -> row.get("nombre", Long.class))
+                .one().block();
+    }
+
+    private String lireTeteAudit() {
+        return db.sql("SELECT derniere_empreinte FROM journal_audit_chaine WHERE singleton = TRUE")
+                .map((row, metadata) -> row.get("derniere_empreinte", String.class))
+                .one().block();
+    }
+
+    private String lireNomPharmacie() {
+        return db.sql("SELECT nom FROM pharmacie WHERE id = :id")
+                .bind("id", officine.getId())
+                .map((row, metadata) -> row.get("nom", String.class))
+                .one().block();
     }
 }
