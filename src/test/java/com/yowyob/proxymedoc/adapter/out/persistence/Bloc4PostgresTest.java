@@ -259,4 +259,17 @@ class Bloc4PostgresTest {
 
         assertThat(bloque()).isZero();
     }
+
+    @Test
+    void onNePeutPasDepasserTroisBoitesEnPlusieursReservations() {
+        enStock(10);
+        reserver(client, 2).block();
+        Boolean refusee = reserver(client, 2)
+                .map(x -> false)
+                .onErrorResume(e -> Mono.just(true))
+                .block();
+
+        assertThat(refusee).isTrue();
+        assertThat(bloque()).isEqualTo(2);
+    }
 }

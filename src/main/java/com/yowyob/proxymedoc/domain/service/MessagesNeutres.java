@@ -123,7 +123,7 @@ public final class MessagesNeutres {
             case ANNULEE -> List.of(officine(e.pharmacieId(), TypeNotification.RESERVATION,
                     "La réservation " + n + " a été annulée par le patient."));
             case EXPIREE -> List.of(compte(e.patientId(), TypeNotification.RESERVATION,
-                    "Votre réservation " + n + " a expiré sans être retirée."));
+                    "Votre réservation " + n + " a expiré : le délai de retrait est dépassé. Vous pouvez réserver à nouveau."));
             case RETIREE -> List.of();
             case EN_PREPARATION -> List.of();
             case PRETE -> List.of(compte(e.patientId(), TypeNotification.RESERVATION,

@@ -19,6 +19,9 @@ public class LiberationLignes {
     private final PrescriptionsEngagementUseCase engagement;
 
     @org.springframework.beans.factory.annotation.Autowired
+    private LimiteBoites limite;
+
+    @org.springframework.beans.factory.annotation.Autowired
     private com.yowyob.proxymedoc.application.port.out.HistoriqueReservationPort historique;
 
     public LiberationLignes(LigneReservationRepositoryPort lignes, StockRepositoryPort stocks,
@@ -45,7 +48,9 @@ public class LiberationLignes {
     public Mono<Void> creerLigne(Reservation r) {
         LigneReservation ligne = LigneReservation.creer(r.getMedicamentId(), r.getQuantite(), null, null);
         ligne.setReservationId(r.getId());
-        return lignes.save(ligne).then();
+        return limite.verifier(r.getPatientId(), r.getMedicamentId(), r.getQuantite())
+                .then(lignes.save(ligne))
+                .then();
     }
 
     /** Ancienne route : retrait complet. */

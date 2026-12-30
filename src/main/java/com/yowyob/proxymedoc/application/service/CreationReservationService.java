@@ -48,6 +48,9 @@ public class CreationReservationService {
         this.evenements = evenements;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private LimiteBoites limite;
+
     private record Prete(DemandeReservation.Ligne demande, Medicament medicament, Stock stock) {
     }
 
@@ -126,7 +129,8 @@ public class CreationReservationService {
                 p.stock().getPrixUnitaire(), d.lignePrescriptionId());
         ligne.setReservationId(r.getId());
         ligne.setUniteVente(p.stock().getUniteVente());
-        return stocks.bloquer(d.medicamentId(), r.getPharmacieId(), d.quantite())
+        return limite.verifier(r.getPatientId(), d.medicamentId(), d.quantite())
+                .then(stocks.bloquer(d.medicamentId(), r.getPharmacieId(), d.quantite()))
                 .filter(Boolean::booleanValue)
                 .switchIfEmpty(Mono.error(new IllegalArgumentException("Le stock a changé entre-temps : réessayez")))
                 .then(d.lignePrescriptionId() == null ? Mono.empty()
