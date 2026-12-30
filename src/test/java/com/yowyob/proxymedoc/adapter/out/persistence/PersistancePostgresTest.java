@@ -284,7 +284,7 @@ class PersistancePostgresTest {
                 .map((row, metadata) -> row.get("colonnes", String.class))
                 .one().block();
         assertThat(colonnes).isEqualTo("id,acteur_id,role,contexte_type,contexte_id,objet_type,objet_id,action,"
-                + "ancien_statut,nouveau_statut,date_utc,correlation_id,empreinte_precedente,empreinte");
+                + "ancien_statut,nouveau_statut,date_utc,correlation_id,empreinte_precedente,empreinte,sequence_id");
 
         String persiste = db.sql("SELECT empreinte FROM journal_audit WHERE id = :id")
                 .bind("id", id)
@@ -353,6 +353,39 @@ class PersistancePostgresTest {
         assertThatThrownBy(() -> db.sql("DELETE FROM journal_audit WHERE id = :id")
                 .bind("id", id).then().block()).isInstanceOf(RuntimeException.class);
         assertThat(compteAudit(id)).isEqualTo(1);
+    }
+
+    @Test
+    void verificationAuditAccepteLaChaineValideEtDetecteEmpreinteEtTrouAlteres() {
+        UUID id = UUID.randomUUID();
+        journalAudit.enregistrer(evenement(id, UUID.randomUUID().toString())).block();
+        assertThat(journalAudit.verifierIntegrite().block().valide()).isTrue();
+        Long sequenceAvant = db.sql("SELECT sequence_id FROM journal_audit WHERE id = :id")
+                .bind("id", id).map((row, metadata) -> row.get("sequence_id", Long.class)).one().block();
+
+        db.sql("ALTER TABLE journal_audit DISABLE TRIGGER journal_audit_sans_update_delete").then().block();
+        try {
+            db.sql("UPDATE journal_audit SET action = 'ACTION_MODIFIEE' WHERE id = :id")
+                    .bind("id", id).then().block();
+            var empreinteAlteree = journalAudit.verifierIntegrite().block();
+            assertThat(empreinteAlteree.valide()).isFalse();
+            assertThat(empreinteAlteree.anomalie()).isEqualTo("EMPREINTE_MODIFIEE");
+
+            db.sql("UPDATE journal_audit SET action = 'RESERVATION_CREEE' WHERE id = :id")
+                    .bind("id", id).then().block();
+            assertThat(journalAudit.verifierIntegrite().block().valide()).isTrue();
+
+            db.sql("UPDATE journal_audit SET sequence_id = sequence_id + 100000 WHERE id = :id")
+                    .bind("id", id).then().block();
+            var sequenceAlteree = journalAudit.verifierIntegrite().block();
+            assertThat(sequenceAlteree.valide()).isFalse();
+            assertThat(sequenceAlteree.anomalie()).isEqualTo("SEQUENCE_MANQUANTE");
+        } finally {
+            db.sql("UPDATE journal_audit SET sequence_id = :sequence WHERE id = :id")
+                    .bind("sequence", sequenceAvant).bind("id", id).then().block();
+            db.sql("ALTER TABLE journal_audit ENABLE TRIGGER journal_audit_sans_update_delete").then().block();
+        }
+        assertThat(journalAudit.verifierIntegrite().block().valide()).isTrue();
     }
 
     private static EvenementAudit evenement(UUID id, String correlationId) {

@@ -56,6 +56,11 @@ public record EvenementAudit(
                 ancienStatut, nouveauStatut, dateUtc, valeur);
     }
 
+    public EvenementAudit avecDateUtc(Instant valeur) {
+        return new EvenementAudit(id, acteurId, role, contexteType, contexteId, objetType, objetId, action,
+                ancienStatut, nouveauStatut, valeur, correlationId);
+    }
+
     private static String code(String champ, String valeur, boolean optionnel) {
         if (valeur == null && optionnel) {
             return null;

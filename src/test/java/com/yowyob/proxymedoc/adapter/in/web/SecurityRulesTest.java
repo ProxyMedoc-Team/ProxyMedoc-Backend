@@ -34,6 +34,8 @@ import com.yowyob.proxymedoc.application.port.in.ProfilsUseCase;
 import com.yowyob.proxymedoc.application.port.in.RechercheOffresUseCase;
 import com.yowyob.proxymedoc.application.port.in.ReservationsUseCase;
 import com.yowyob.proxymedoc.application.port.in.StatistiquesUseCase;
+import com.yowyob.proxymedoc.application.port.out.JournalAuditPort;
+import com.yowyob.proxymedoc.domain.model.VerificationAudit;
 import com.yowyob.proxymedoc.domain.exception.ConflitVersionException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.exception.RessourceMasqueeException;
@@ -76,6 +78,7 @@ class SecurityRulesTest {
     @MockitoBean private HorairesUseCase horaires;
     @MockitoBean private HabilitationsUseCase habilitations;
     @MockitoBean private com.yowyob.proxymedoc.application.port.out.HabilitationPort habilitationPort;
+    @MockitoBean private JournalAuditPort journalAudit;
     @MockitoBean private com.yowyob.proxymedoc.application.port.in.PersonnelUseCase personnel;
     @MockitoBean private com.yowyob.proxymedoc.application.port.in.ContextesUseCase contextes;
 
@@ -466,5 +469,21 @@ class SecurityRulesTest {
         en(patient).get().uri("/api/invitations/me").exchange().expectStatus().isOk();
         when(contextes.contextes(any())).thenReturn(Mono.just(List.of()));
         en(preparateur).get().uri("/api/auth/contextes").exchange().expectStatus().isOk();
+    }
+
+    @Test
+    void verificationAuditEstReserveeAAdminEtConsultationAuPerimetreDesRolesPrevus() {
+        when(journalAudit.verifierIntegrite()).thenReturn(Mono.just(new VerificationAudit(true, 0, null, null)));
+        when(journalAudit.consulter(any(), any())).thenReturn(Mono.just(
+                new com.yowyob.proxymedoc.application.port.in.Page<>(List.of(), 0, 20, 0)));
+
+        client.get().uri("/api/admin/audit/verification").exchange().expectStatus().isUnauthorized();
+        en(patient).get().uri("/api/admin/audit/verification").exchange().expectStatus().isForbidden();
+        en(admin).get().uri("/api/admin/audit/verification").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.valide").isEqualTo(true);
+
+        en(medecin).get().uri("/api/audit").exchange().expectStatus().isForbidden();
+        en(patient).get().uri("/api/audit").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.total").isEqualTo(0);
     }
 }

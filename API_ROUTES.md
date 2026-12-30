@@ -1289,8 +1289,8 @@ Sans route :
 
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/admin/audit/verification` | Admin, Auditeur | contrôle de la chaîne d'empreintes | AUD-02 | nouvelle |
-| GET | `/api/audit?acteur=&objet=&du=&au=&page=` | Connecté | filtré selon le rôle | AUD-03 | nouvelle |
+| GET | `/api/admin/audit/verification` | Admin | contrôle de la chaîne d'empreintes | AUD-02 | nouvelle |
+| GET | `/api/audit?acteur=&objet=&du=&au=&page=&taille=` | Patient, officine, Admin | métadonnées filtrées selon le périmètre | AUD-03 | nouvelle |
 | GET | `/api/fichiers/{id}/lien` | Connecté | { url, expireLe } ; les photos publiques restent sous /uploads | TEC-03 | nouvelle |
 | GET | `/actuator/health` | Public | à exposer | TEC-04 | **à modifier** |
 | GET | `/actuator/metrics` | Admin | à exposer | TEC-04 | **à modifier** |
@@ -1304,6 +1304,60 @@ Sans route :
 - TEC-01 : Pas de route : champ version dans les corps et les réponses ; conflit → 409.
 - TEC-02 : Pas de route : paramètres ?page=&taille=&tri= sur toutes les listes.
 - TEC-05 : Pas de route : script de sauvegarde côté serveur.
+
+### AUD-02 · Vérification de l'intégrité
+
+`GET /api/admin/audit/verification` est réservé au rôle local `ADMIN` (il n'existe pas de rôle
+`AUDITEUR` dans le modèle actuel). La réponse ne contient ni ligne ni empreinte du journal :
+
+```json
+{
+  "valide": false,
+  "evenementsVerifies": 18,
+  "anomalie": "SEQUENCE_MANQUANTE",
+  "sequenceAnomalie": 7
+}
+```
+
+`anomalie` vaut `null` si le journal est valide ; sinon elle identifie seulement la catégorie
+(`SEQUENCE_MANQUANTE`, `LIEN_INVALIDE`, `EMPREINTE_MODIFIEE`, `TETE_INVALIDE` ou
+`TETE_ABSENTE`) et la séquence concernée lorsqu'elle est connue. La vérification parcourt le journal
+en flux avec une mémoire bornée et contrôle les empreintes, les liens, la séquence et la tête
+persistée.
+
+### AUD-03 · Consultation du journal
+
+`GET /api/audit` accepte `acteur` (identifiant numérique ou UUID), `objet` (identifiant de l'objet),
+`du` et `au` (instants ISO-8601 inclusifs), `page` (index à partir de 0) et `taille` (1 à 100,
+20 par défaut). Le format de réponse reprend la pagination commune :
+
+```json
+{
+  "contenu": [{
+    "id": "e3d1a703-4958-44b7-9e03-3f1e7a74ab1c",
+    "acteurId": "42",
+    "role": "PATIENT",
+    "contexteType": null,
+    "contexteId": null,
+    "objetType": "RESERVATION",
+    "objetId": null,
+    "action": "RESERVATION_CREEE",
+    "ancienStatut": null,
+    "nouveauStatut": "EN_ATTENTE",
+    "dateUtc": "2026-12-29T20:00:00Z",
+    "correlationId": null
+  }],
+  "page": 0,
+  "taille": 20,
+  "total": 1
+}
+```
+
+Un patient est limité aux événements dont il est l'acteur ; une officine aux événements de son
+contexte `OFFICINE`. Ces périmètres sont appliqués en base avant le comptage et la pagination.
+Les identifiants d'objets et de corrélation sont masqués pour ces lecteurs ; les identifiants
+d'acteurs tiers ne sont pas retournés. `ADMIN` reçoit les métadonnées du journal, sans contenu
+métier. `MEDECIN` n'a pas accès à cette consultation. Aucune réponse ne contient de contenu médical.
 
 ## 16. Bloc 7 · Administration et conformité
 

@@ -17,3 +17,5 @@ databaseChangeLog:
       file: db/changelog/008-bloc5-notifications.sql
   - include:
       file: db/changelog/009-bloc6-audit.sql
+  - include:
+      file: db/changelog/010-audit-sequence.sql
