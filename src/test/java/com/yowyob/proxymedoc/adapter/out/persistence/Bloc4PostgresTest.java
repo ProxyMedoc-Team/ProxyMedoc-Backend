@@ -242,4 +242,21 @@ class Bloc4PostgresTest {
         assertThat(bloque()).isEqualTo(1);
         assertThat(historique.parReservation(r.getId()).collectList().block()).hasSize(2);
     }
+
+    @Autowired private com.yowyob.proxymedoc.application.service.ExpirationRetraitService retraits;
+
+    @Test
+    void uneReservationPreteNonRetireeSousDeuxHeuresEstExpiree() {
+        enStock(5);
+        Reservation r = reserver(client, 2).block();
+        db.sql("UPDATE reservation SET statut = 'PRETE', expire_le = :passe WHERE id = :id")
+                .bind("passe", LocalDateTime.now().minusMinutes(1))
+                .bind("id", r.getId())
+                .then().block();
+
+        retraits.expirer().block();
+        retraits.expirer().block();
+
+        assertThat(bloque()).isZero();
+    }
 }

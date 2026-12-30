@@ -83,10 +83,11 @@ public class DelivranceService {
 
     /** Verrouille la réservation : une seule action gagne. */
     private Mono<Void> verrouiller(Reservation r, String code) {
-        return db.sql("SELECT statut, code_retrait FROM reservation WHERE id = :id FOR UPDATE")
+        return db.sql("SELECT statut, code_retrait, expire_le FROM reservation WHERE id = :id FOR UPDATE")
                 .bind("id", r.getId())
                 .map((row, meta) -> List.of(row.get("statut", String.class),
-                        String.valueOf(row.get("code_retrait", String.class))))
+                        String.valueOf(row.get("code_retrait", String.class)),
+                        String.valueOf(row.get("expire_le", LocalDateTime.class))))
                 .one()
                 .flatMap(etat -> {
                     if (!"PRETE".equals(etat.get(0))) {
@@ -94,6 +95,9 @@ public class DelivranceService {
                     }
                     if (r.getDateExpiration() != null && r.getDateExpiration().isBefore(LocalDate.now())) {
                         return Mono.error(new TransitionInterditeException("La réservation a expiré"));
+                    }
+                    if (!"null".equals(etat.get(2)) && LocalDateTime.parse(etat.get(2)).isBefore(LocalDateTime.now())) {
+                        return Mono.error(new TransitionInterditeException("Le délai de retrait de 2 heures est dépassé"));
                     }
                     if (code == null || !etat.get(1).equalsIgnoreCase(code.trim())) {
                         return Mono.error(new IllegalArgumentException("Code de retrait incorrect"));

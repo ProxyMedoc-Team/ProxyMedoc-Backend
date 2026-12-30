@@ -127,7 +127,7 @@ public final class MessagesNeutres {
             case RETIREE -> List.of();
             case EN_PREPARATION -> List.of();
             case PRETE -> List.of(compte(e.patientId(), TypeNotification.RESERVATION,
-                    "Votre réservation " + n + " est prête à retirer."));
+                    "Votre réservation " + n + " est prête : retirez-la dans les 2 heures."));
         };
     }
 

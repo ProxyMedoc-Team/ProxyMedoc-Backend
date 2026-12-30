@@ -33,3 +33,5 @@ databaseChangeLog:
       file: db/changelog/014-bloc6-audit.sql
   - include:
       file: db/changelog/015-bloc6-idempotence.sql
+  - include:
+      file: db/changelog/016-bloc4-delai-retrait.sql
