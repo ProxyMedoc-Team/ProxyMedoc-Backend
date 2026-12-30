@@ -39,8 +39,8 @@ class SignalementRepositoryAdapter implements SignalementRepositoryPort {
         Mono<Long> total = statut == null ? repository.compter(pharmacieId)
                 : repository.compterParStatut(pharmacieId, statut.name());
         Mono<List<Signalement>> contenu = (statut == null
-                ? repository.page(pharmacieId, p.taille(), p.decalage())
-                : repository.pageParStatut(pharmacieId, statut.name(), p.taille(), p.decalage()))
+                ? (p.inverse(true) ? repository.pageInverse(pharmacieId, p.taille(), p.decalage()) : repository.page(pharmacieId, p.taille(), p.decalage()))
+                : (p.inverse(true) ? repository.pageParStatutInverse(pharmacieId, statut.name(), p.taille(), p.decalage()) : repository.pageParStatut(pharmacieId, statut.name(), p.taille(), p.decalage())))
                 .cast(Signalement.class)
                 .collectList();
         return Mono.zip(contenu, total).map(t -> new Page<>(t.getT1(), p.page(), p.taille(), t.getT2()));

@@ -47,13 +47,15 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
     private final UtilisateurRepositoryPort utilisateurs;
     private final StockageFichiersPort fichiers;
     private final EvenementsPort evenements;
+    private final AuditMetier audit;
 
     public HabilitationService(HabilitationRepositoryPort habilitations, UtilisateurRepositoryPort utilisateurs,
-                               StockageFichiersPort fichiers, EvenementsPort evenements) {
+                               StockageFichiersPort fichiers, EvenementsPort evenements, AuditMetier audit) {
         this.habilitations = habilitations;
         this.utilisateurs = utilisateurs;
         this.fichiers = fichiers;
         this.evenements = evenements;
+        this.audit = audit;
     }
 
     private static LocalDateTime maintenant() {
@@ -106,16 +108,25 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
                                 : "Vous avez déjà une habilitation " + existante.statutEffectif(aujourdHui).name()));
                     }
                     // Expirée : on l'archive pour laisser place à la nouvelle demande.
-                    return habilitations.changerStatut(existante.getId(), existante.getStatut(), StatutHabilitation.EXPIREE,
-                            existante.getMotif(), null, null, instant);
+                    StatutHabilitation ancienStatut = existante.getStatut();
+                    return habilitations.changerStatut(existante.getId(), ancienStatut, StatutHabilitation.EXPIREE,
+                                    existante.getMotif(), null, null, instant)
+                            .flatMap(ok -> ok
+                                    ? audit.enregistrer(demandeur, "HABILITATION", existante.getId(),
+                                            "HABILITATION_EXPIREE", ancienStatut.name(), StatutHabilitation.EXPIREE.name())
+                                    : Mono.error(new TransitionInterditeException(
+                                            "Cette habilitation vient d'être modifiée : réessayez")))
+                            .thenReturn(true);
                 })
                 .then(Flux.fromIterable(envoyees)
                         .concatMap(f -> fichiers.stocker(f, ZONE, "pieces", TypeFichier.DOCUMENT))
                         .collectList())
                 .flatMap(references -> habilitations.save(
                         Habilitation.demander(demandeur, type, numero, references, instant)))
-                .flatMap(h -> evenements.publier(new HabilitationDemandee(h.getId(), h.getType(),
-                                demandeur.nomAffiche(), h.getNumero()))
+                .flatMap(h -> audit.enregistrer(demandeur, "HABILITATION", h.getId(), "HABILITATION_DEMANDEE",
+                                null, h.getStatut().name())
+                        .then(evenements.publier(new HabilitationDemandee(h.getId(), h.getType(),
+                                demandeur.nomAffiche(), h.getNumero())))
                         .thenReturn(h));
     }
 
@@ -209,11 +220,15 @@ public class HabilitationService implements HabilitationsUseCase, HabilitationPo
     /** Une seule décision gagne : le statut n'est changé que s'il n'a pas bougé depuis la lecture. */
     private Mono<Habilitation> changer(Habilitation h, StatutHabilitation nouveau, String motif, LocalDate expiration,
                                        Utilisateur admin, LocalDateTime instant) {
+        StatutHabilitation ancien = h.getStatut();
         return habilitations.changerStatut(h.getId(), h.getStatut(), nouveau, motif, expiration,
                         admin == null ? null : admin.getId(), instant)
                 .flatMap(ok -> ok ? trouver(h.getId())
                         : Mono.error(new TransitionInterditeException(
-                                "Cette habilitation vient d'être traitée par un autre administrateur : rechargez la page")));
+                                "Cette habilitation vient d'être traitée par un autre administrateur : rechargez la page")))
+                .flatMap(modifiee -> audit.enregistrer(admin, "HABILITATION", modifiee.getId(),
+                                "HABILITATION_STATUT_MODIFIE", ancien.name(), modifiee.getStatut().name())
+                        .thenReturn(modifiee));
     }
 
     /** NOT-01 : l'intéressé est prévenu de la décision (texte dans MessagesNeutres). */

@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_OFFRES;
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_DATE;
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -85,8 +88,9 @@ public class OffreController {
                                             @RequestParam(required = false) String etat,
                                             @RequestParam(required = false) Boolean sousSeuil,
                                             @RequestParam(required = false) Integer page,
-                                            @RequestParam(required = false) Integer taille) {
-        Pagination p = Pagination.de(page, taille);
+                                            @RequestParam(required = false) Integer taille,
+                                            @RequestParam(required = false) String tri) {
+        Pagination p = Pagination.de(page, taille, Tri.lire(tri, TRI_OFFRES, null));
         return courant.requis()
                 .flatMap(u -> offres.mesOffres(u, q, etat, sousSeuil, p))
                 .map(r -> Payloads.page(r, Payloads::offreOfficine));
@@ -132,8 +136,9 @@ public class OffreController {
     @GetMapping("/offres/{id}/mouvements")
     public Mono<Map<String, Object>> mouvements(@PathVariable Long id,
                                                 @RequestParam(required = false) Integer page,
-                                                @RequestParam(required = false) Integer taille) {
-        Pagination p = Pagination.de(page, taille);
+                                                @RequestParam(required = false) Integer taille,
+                                                @RequestParam(required = false) String tri) {
+        Pagination p = Pagination.de(page, taille, Tri.lire(tri, TRI_DATE, null));
         return courant.requis().flatMap(u -> offres.mouvements(u, id, p)).map(r -> Payloads.page(r, Payloads::mouvement));
     }
 

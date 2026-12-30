@@ -43,8 +43,12 @@ class GestionStockTest {
         mouvements = mock(MouvementStockRepositoryPort.class);
         evenements = mock(EvenementsPort.class);
         when(evenements.publier(any())).thenReturn(Mono.empty());
-        gestion = new GestionStock(stocks, mouvements, evenements);
-        when(mouvements.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
+        gestion = new GestionStock(stocks, mouvements, evenements, AuditMetierTestSupport.succes());
+        when(mouvements.save(any())).thenAnswer(inv -> {
+            var mouvement = (com.yowyob.proxymedoc.domain.model.MouvementStock) inv.getArgument(0);
+            mouvement.setId(80L);
+            return Mono.just(mouvement);
+        });
     }
 
     private Stock apres(int physique, int bloque, int seuil) {
@@ -59,7 +63,7 @@ class GestionStockTest {
     void passerAuSeuilPrevientLOfficineUneFois() {
         apres(5, 0, 5);
         when(stocks.appliquerMouvement(1L, -3, null)).thenReturn(Mono.just(new EtatMouvement(8, 5, 0, 5)));
-        var r = gestion.appliquer(stock(1, 5L, 10L, 8, 500), amox, Demande.de(TypeMouvement.SORTIE, 3, "Vente"), 2L).block();
+        var r = gestion.appliquer(stock(1, 5L, 10L, 8, 500), amox, Demande.de(TypeMouvement.SORTIE, 3, "Vente"), pharmacien(2, 10L)).block();
         assertThat(r.alerte()).isEqualTo(GestionStock.ALERTE_FAIBLE);
         assertThat(r.mouvement().getQuantite()).isEqualTo(-3);
         verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.RUPTURE_STOCK, "Stock bas sur l'offre n°")));
@@ -70,7 +74,7 @@ class GestionStockTest {
     void dejaAuSeuilOnNePrevientPasDeNouveau() {
         apres(3, 0, 5);
         when(stocks.appliquerMouvement(1L, -1, null)).thenReturn(Mono.just(new EtatMouvement(4, 3, 0, 5)));
-        var r = gestion.appliquer(stock(1, 5L, 10L, 4, 500), amox, Demande.de(TypeMouvement.SORTIE, 1, "Vente"), 2L).block();
+        var r = gestion.appliquer(stock(1, 5L, 10L, 4, 500), amox, Demande.de(TypeMouvement.SORTIE, 1, "Vente"), pharmacien(2, 10L)).block();
         assertThat(r.alerte()).isNull();
         verify(evenements, never()).publier(argThat(Notifie.versGenre(Cible.Officine.class)));
     }
@@ -79,7 +83,7 @@ class GestionStockTest {
     void laRuptureTientCompteDuStockBloque() {
         apres(3, 3, 0);
         when(stocks.appliquerMouvement(1L, null, 3)).thenReturn(Mono.just(new EtatMouvement(6, 3, 3, 0)));
-        var r = gestion.appliquer(stock(1, 5L, 10L, 6, 500), amox, Demande.de(TypeMouvement.INVENTAIRE, 3, "Comptage"), 2L).block();
+        var r = gestion.appliquer(stock(1, 5L, 10L, 6, 500), amox, Demande.de(TypeMouvement.INVENTAIRE, 3, "Comptage"), pharmacien(2, 10L)).block();
         assertThat(r.alerte()).isEqualTo(GestionStock.ALERTE_RUPTURE);
         verify(evenements).publier(argThat(Notifie.vers(Notifie.officine(10), TypeNotification.RUPTURE_STOCK, "Rupture")));
     }
@@ -88,7 +92,7 @@ class GestionStockTest {
     void uneOffreDesactiveeNAlertePas() {
         apres(0, 0, 0).desactiver();
         when(stocks.appliquerMouvement(1L, -2, null)).thenReturn(Mono.just(new EtatMouvement(2, 0, 0, 0)));
-        var r = gestion.appliquer(stock(1, 5L, 10L, 2, 500), amox, Demande.de(TypeMouvement.SORTIE, 2, "Péremption"), 2L).block();
+        var r = gestion.appliquer(stock(1, 5L, 10L, 2, 500), amox, Demande.de(TypeMouvement.SORTIE, 2, "Péremption"), pharmacien(2, 10L)).block();
         assertThat(r.alerte()).isNull();
     }
 
@@ -96,7 +100,7 @@ class GestionStockTest {
     void leRetourDeZeroADisponiblePublieStockRevenuPourLesAlertes() {
         apres(4, 0, 0);
         when(stocks.appliquerMouvement(1L, 4, null)).thenReturn(Mono.just(new EtatMouvement(0, 4, 0, 0)));
-        gestion.appliquer(stock(1, 5L, 10L, 0, 500), amox, Demande.de(TypeMouvement.ENTREE, 4, "Livraison"), 2L).block();
+        gestion.appliquer(stock(1, 5L, 10L, 0, 500), amox, Demande.de(TypeMouvement.ENTREE, 4, "Livraison"), pharmacien(2, 10L)).block();
         verify(evenements).publier(new StockRevenu(10L, 1L, 5L));
     }
 
@@ -104,7 +108,7 @@ class GestionStockTest {
     void uneEntreeQuandIlRestaitDuStockNePubliePasStockRevenu() {
         apres(6, 0, 0);
         when(stocks.appliquerMouvement(1L, 4, null)).thenReturn(Mono.just(new EtatMouvement(2, 6, 0, 0)));
-        gestion.appliquer(stock(1, 5L, 10L, 2, 500), amox, Demande.de(TypeMouvement.ENTREE, 4, "Livraison"), 2L).block();
+        gestion.appliquer(stock(1, 5L, 10L, 2, 500), amox, Demande.de(TypeMouvement.ENTREE, 4, "Livraison"), pharmacien(2, 10L)).block();
         verify(evenements, never()).publier(argThat(e -> e instanceof StockRevenu));
     }
 
@@ -112,7 +116,7 @@ class GestionStockTest {
     void uneOffreNonPublieeNeDeclenchePasLesAlertes() {
         apres(4, 0, 0).setPubliee(false);
         when(stocks.appliquerMouvement(1L, 4, null)).thenReturn(Mono.just(new EtatMouvement(0, 4, 0, 0)));
-        gestion.appliquer(stock(1, 5L, 10L, 0, 500), amox, Demande.de(TypeMouvement.ENTREE, 4, "Livraison"), 2L).block();
+        gestion.appliquer(stock(1, 5L, 10L, 0, 500), amox, Demande.de(TypeMouvement.ENTREE, 4, "Livraison"), pharmacien(2, 10L)).block();
         verify(evenements, never()).publier(argThat(e -> e instanceof StockRevenu));
     }
 
@@ -121,7 +125,7 @@ class GestionStockTest {
         Stock s = stock(1, 5L, 10L, 5, 500);
         s.setQuantiteBloquee(4);
         when(stocks.appliquerMouvement(1L, -2, null)).thenReturn(Mono.empty());
-        StepVerifier.create(gestion.appliquer(s, amox, Demande.de(TypeMouvement.SORTIE, 2, "Casse"), 2L))
+        StepVerifier.create(gestion.appliquer(s, amox, Demande.de(TypeMouvement.SORTIE, 2, "Casse"), pharmacien(2, 10L)))
                 .expectErrorMatches(e -> e instanceof TransitionInterditeException && e.getMessage().contains("réservé (4)"))
                 .verify();
         verify(mouvements, never()).save(any());

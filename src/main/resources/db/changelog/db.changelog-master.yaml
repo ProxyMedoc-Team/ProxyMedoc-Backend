@@ -29,3 +29,7 @@ databaseChangeLog:
       file: db/changelog/015-bloc4-relecture.sql
   - include:
       file: db/changelog/014-bloc4-retrait.sql
+  - include:
+      file: db/changelog/014-bloc6-audit.sql
+  - include:
+      file: db/changelog/015-bloc6-idempotence.sql

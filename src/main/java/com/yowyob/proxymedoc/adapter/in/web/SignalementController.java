@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_DATE;
+import com.yowyob.proxymedoc.domain.model.Pagination;
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -58,9 +61,10 @@ public class SignalementController {
     @GetMapping("/api/officine/signalements")
     public Mono<Map<String, Object>> deMonOfficine(@RequestParam(required = false) String statut,
                                                    @RequestParam(required = false) Integer page,
-                                                   @RequestParam(required = false) Integer taille) {
+                                                   @RequestParam(required = false) Integer taille,
+                                                   @RequestParam(required = false) String tri) {
         return courant.requis()
-                .flatMap(u -> signalements.deMonOfficine(u, statut, page, taille))
+                .flatMap(u -> signalements.deMonOfficine(u, statut, Pagination.de(page, taille, Tri.lire(tri, TRI_DATE, null))))
                 .map(p -> Payloads.page(p, PayloadsConformite::signalementOfficine));
     }
 

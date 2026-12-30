@@ -17,4 +17,11 @@ interface DemandeEffacementR2dbcRepository extends ReactiveCrudRepository<Demand
 
     @Query("SELECT COUNT(*) FROM demande_effacement WHERE statut = :statut")
     Mono<Long> countByStatut(String statut);
+
+    // TEC-02 : mêmes pages dans l'ordre inverse (?tri=date ou -date).
+    @Query("SELECT * FROM demande_effacement ORDER BY cree_le DESC, id DESC LIMIT :limite OFFSET :decalage")
+    Flux<DemandeEffacementEntity> pageInverse(int limite, long decalage);
+
+    @Query("SELECT * FROM demande_effacement WHERE statut = :statut ORDER BY cree_le DESC, id DESC LIMIT :limite OFFSET :decalage")
+    Flux<DemandeEffacementEntity> pageParStatutInverse(String statut, int limite, long decalage);
 }

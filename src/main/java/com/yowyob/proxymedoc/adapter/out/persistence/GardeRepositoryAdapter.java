@@ -47,8 +47,8 @@ class GardeRepositoryAdapter implements GardeRepositoryPort {
     public Mono<Page<Garde>> parStatut(StatutGarde statut, Pagination p) {
         Mono<Long> total = statut == null ? repository.count() : repository.compterParStatut(statut.name());
         Mono<List<Garde>> contenu = (statut == null
-                ? repository.page(p.taille(), p.decalage())
-                : repository.pageParStatut(statut.name(), p.taille(), p.decalage()))
+                ? (p.inverse(true) ? repository.pageInverse(p.taille(), p.decalage()) : repository.page(p.taille(), p.decalage()))
+                : (p.inverse(true) ? repository.pageParStatutInverse(statut.name(), p.taille(), p.decalage()) : repository.pageParStatut(statut.name(), p.taille(), p.decalage())))
                 .cast(Garde.class)
                 .collectList();
         return Mono.zip(contenu, total).map(t -> new Page<>(t.getT1(), p.page(), p.taille(), t.getT2()));

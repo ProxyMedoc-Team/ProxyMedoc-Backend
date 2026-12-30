@@ -37,9 +37,11 @@ public class CatalogueService implements CatalogueUseCase {
     private final PharmacieRepositoryPort pharmacies;
     private final StockageFichiersPort fichiers;
     private final GestionStock gestion;
+    private final AuditMetier audit;
 
     public CatalogueService(MedicamentRepositoryPort medicaments, StockRepositoryPort stocks,
-                            PharmacieRepositoryPort pharmacies, StockageFichiersPort fichiers, GestionStock gestion) {
+                            PharmacieRepositoryPort pharmacies, StockageFichiersPort fichiers, GestionStock gestion, AuditMetier audit) {
+        this.audit = audit;
         this.medicaments = medicaments;
         this.stocks = stocks;
         this.pharmacies = pharmacies;
@@ -88,7 +90,7 @@ public class CatalogueService implements CatalogueUseCase {
                         return stocks.save(stock)
                                 .flatMap(s -> quantite == null || quantite == 0 ? Mono.just(s)
                                         : gestion.appliquer(s, saved, MouvementStock.Demande.de(TypeMouvement.ENTREE,
-                                                quantite, "Stock initial"), pharmacien.getId()))
+                                                quantite, "Stock initial"), pharmacien))
                                 .thenReturn(saved);
                     })
                     .flatMap(this::avecNomPharmacie);
@@ -137,7 +139,7 @@ public class CatalogueService implements CatalogueUseCase {
                     }
                     return offre.flatMap(s -> medicaments.findById(s.getMedicamentId())
                             .flatMap(m -> gestion.appliquer(s, m, MouvementStock.Demande.de(TypeMouvement.INVENTAIRE,
-                                    quantite, "Mise à jour du stock (PUT /api/medicaments/{id}/stock)"), pharmacien.getId()))
+                                    quantite, "Mise à jour du stock (PUT /api/medicaments/{id}/stock)"), pharmacien))
                             .map(GestionStock.Applique::stock));
                 });
     }
@@ -153,6 +155,8 @@ public class CatalogueService implements CatalogueUseCase {
                             s.desactiver();
                             return stocks.save(s);
                         })
+                        .flatMap(s -> audit.enregistrer(pharmacien, "OFFICINE", s.getPharmacieId(), "OFFRE",
+                                s.getId(), "OFFRE_RETIREE", null, "INACTIVE"))
                         .then());
     }
 

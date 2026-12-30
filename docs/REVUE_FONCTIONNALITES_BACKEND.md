@@ -118,8 +118,20 @@ Le bloc 3 n'a pas de P3.
 - **SIG-01** : signalements traités par l'officine sans qu'elle connaisse l'identité du patient.
 - **Reçus** : ils passent par `RecusPort`. Le bloc 4 fournira l'implémentation, sans retoucher le bloc 7.
 
+**Bloc 6 complet** sur `feature/bloc6-finalisation`, qui reprend le socle de Doba-DrXware (PR #25). Détails dans [AUDIT.md](AUDIT.md) :
+- **AUD-01** : journal d'audit écrit dans la transaction de chaque action importante, avec IP, application et correlationId. L'acteur système `0` / `SYSTEM` sert pour les tâches planifiées.
+- **AUD-02** : ajout seulement (déclencheurs PostgreSQL), chaîne SHA-256, vérification par `GET /api/admin/audit/verification`.
+- **AUD-03** : `GET /api/audit`, filtré selon le rôle. L'admin tient lieu d'auditeur, rôle qui n'existe pas encore.
+- **AUD-04** : en-tête `Idempotency-Key` sur toutes les commandes, réponses rejouées pendant 24 h.
+- **AUD-05** : refus 403 et 404 sur l'objet d'un tiers, écrits dans le journal et dans les logs.
+- **TEC-02** : `?tri=` commun à toutes les listes paginées.
+- **TEC-03** : liens de téléchargement signés de 5 minutes, audités.
+- **TEC-04** : centiles des temps de réponse dans `/actuator/metrics`.
+- **TEC-05** : scripts de sauvegarde et de restauration, avec un essai de restauration documenté ([SAUVEGARDE.md](SAUVEGARDE.md)).
+
 Restent ouverts :
-- **AUD-02 et CNF-02** (§2) : le journal d'audit du bloc 6 n'existe pas encore. Il devra pseudonymiser l'auteur, ou justifier sa conservation, pour rester compatible avec l'effacement.
+- **AUD-02 et CNF-02** (§2) : `acteur_id` est pseudonymisé par l'effacement (le compte est anonymisé), mais l'IP gardée dans le journal ne peut pas être effacée sans casser la chaîne. Il faut justifier sa conservation, avec une durée, ou ne plus la collecter.
+- **Rôle PostgreSQL** : en production, l'application ne devrait pas être propriétaire des tables, pour ne pas pouvoir désactiver la protection du journal.
 - **Compte Yowyob** : l'effacement ne supprime pas le compte, faute de route dans le Kernel. Il le rend seulement inutilisable dans ProxyMédoc.
 
 ---

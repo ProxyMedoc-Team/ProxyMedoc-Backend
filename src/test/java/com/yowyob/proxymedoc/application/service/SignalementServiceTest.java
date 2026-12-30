@@ -48,7 +48,7 @@ class SignalementServiceTest {
         pharmacies = mock(PharmacieRepositoryPort.class);
         medicaments = mock(MedicamentRepositoryPort.class);
         evenements = mock(EvenementsPort.class);
-        service = new SignalementService(signalements, pharmacies, medicaments, evenements);
+        service = new SignalementService(signalements, pharmacies, medicaments, evenements, AuditMetierTestSupport.succes());
         when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(pharmacies.findById(11L)).thenReturn(Mono.just(pharmacie(11, StatutPharmacie.SUSPENDUE)));
         when(pharmacies.findById(99L)).thenReturn(Mono.empty());

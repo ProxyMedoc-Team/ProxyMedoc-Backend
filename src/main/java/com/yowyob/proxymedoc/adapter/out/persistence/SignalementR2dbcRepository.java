@@ -35,4 +35,17 @@ interface SignalementR2dbcRepository extends ReactiveCrudRepository<SignalementE
              WHERE id = :id AND statut = 'OUVERT'
             """)
     Mono<Long> traiter(Long id, String reponse, Long traitePar, LocalDateTime traiteLe);
+
+    // TEC-02 : mêmes pages dans l'ordre inverse (?tri=date ou -date).
+    @Query("""
+            SELECT * FROM signalement WHERE pharmacie_id = :pharmacieId
+             ORDER BY cree_le, id LIMIT :limite OFFSET :decalage
+            """)
+    Flux<SignalementEntity> pageInverse(Long pharmacieId, int limite, long decalage);
+
+    @Query("""
+            SELECT * FROM signalement WHERE pharmacie_id = :pharmacieId AND statut = :statut
+             ORDER BY cree_le, id LIMIT :limite OFFSET :decalage
+            """)
+    Flux<SignalementEntity> pageParStatutInverse(Long pharmacieId, String statut, int limite, long decalage);
 }

@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.domain.model.Pagination;
 import com.yowyob.proxymedoc.domain.model.evenement.Cible;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenement;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.*;
@@ -42,6 +43,7 @@ import com.yowyob.proxymedoc.domain.exception.ConflitVersionException;
 import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.EtatPrescription;
+import com.yowyob.proxymedoc.domain.model.EvenementAudit;
 import com.yowyob.proxymedoc.domain.model.LignePrescription;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.OrigineOrdonnance;
@@ -70,6 +72,7 @@ class PrescriptionServiceTest {
     private HabilitationPort habilitations;
     private EvenementsPort evenements;
     private PrescriptionService service;
+    private List<EvenementAudit> audits;
 
     private final Utilisateur medecin = medecin(7);
     private final Utilisateur patient = patient(1);
@@ -88,8 +91,10 @@ class PrescriptionServiceTest {
         evenements = mock(EvenementsPort.class);
         TransactionalOperator transaction = mock(TransactionalOperator.class);
         when(transaction.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
+        AuditMetierTestSupport.Capture audit = AuditMetierTestSupport.capturer();
+        audits = audit.evenements();
         service = new PrescriptionService(prescriptions, ordonnancesPapier, partages, engagements, utilisateurs, pharmacies, referentiel,
-                habilitations, evenements, transaction);
+                habilitations, evenements, transaction, audit.audit());
 
         when(prescriptions.findById(any(UUID.class))).thenReturn(Mono.empty());
         when(prescriptions.save(any())).thenAnswer(inv -> Mono.just(inv.getArgument(0)));
@@ -210,6 +215,12 @@ class PrescriptionServiceTest {
         verify(evenements).publier(argThat(Notifie.vers(Notifie.compte(1), TypeNotification.ORDONNANCE,
                 d.prescription().getCode())));
         verify(evenements, never()).publier(argThat(Notifie.texte("Amoxicilline")));
+        assertThat(audits).singleElement().satisfies(audit -> {
+            assertThat(audit.action()).isEqualTo("PRESCRIPTION_EMISE");
+            assertThat(audit.ancienStatut()).isEqualTo("BROUILLON");
+            assertThat(audit.nouveauStatut()).isEqualTo("EMISE");
+            assertThat(audit.toString()).doesNotContain("Amoxicilline", "1 cp", "boîte");
+        });
     }
 
     @Test
@@ -230,7 +241,7 @@ class PrescriptionServiceTest {
         Prescription e2 = emise();
         when(prescriptions.findByPatientId(1L)).thenReturn(Flux.just(b, e1, e2));
 
-        Page<PrescriptionDetaillee> page = service.lister(patient, null, null, 0, 1).block();
+        Page<PrescriptionDetaillee> page = service.lister(patient, null, null, Pagination.de(0, 1)).block();
 
         assertThat(page.total()).isEqualTo(2);
         assertThat(page.contenu()).hasSize(1);
@@ -239,7 +250,7 @@ class PrescriptionServiceTest {
 
     @Test
     void lAdministrateurNeListeAucuneOrdonnance() {
-        assertThat(service.lister(admin(9), null, null, null, null).block().total()).isZero();
+        assertThat(service.lister(admin(9), null, null, Pagination.de(null, null)).block().total()).isZero();
     }
 
     // ------------------------------------------------------------------ ORD-04 et ORD-06

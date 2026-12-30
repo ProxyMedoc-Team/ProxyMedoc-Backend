@@ -53,9 +53,12 @@ class NotificationsLocalesAdapter implements EnvoiNotificationPort, BoiteRecepti
     public Mono<Page<NotificationRecue>> page(Lecteur lecteur, boolean nonLuesSeulement, Pagination pagination) {
         Long id = lecteur.utilisateur().getId();
         PageRequest demande = PageRequest.of(pagination.page(), pagination.taille());
+        boolean anciennes = pagination.inverse(true);
         var contenu = (nonLuesSeulement
-                ? repository.findByDestinataireIdAndEstLueFalseOrderByDateEnvoiDescIdDesc(id, demande)
-                : repository.findByDestinataireIdOrderByDateEnvoiDescIdDesc(id, demande))
+                ? (anciennes ? repository.findByDestinataireIdAndEstLueFalseOrderByDateEnvoiAscIdAsc(id, demande)
+                        : repository.findByDestinataireIdAndEstLueFalseOrderByDateEnvoiDescIdDesc(id, demande))
+                : (anciennes ? repository.findByDestinataireIdOrderByDateEnvoiAscIdAsc(id, demande)
+                        : repository.findByDestinataireIdOrderByDateEnvoiDescIdDesc(id, demande)))
                 .map(NotificationsLocalesAdapter::recue)
                 .collectList();
         var total = nonLuesSeulement ? repository.countByDestinataireIdAndEstLueFalse(id)

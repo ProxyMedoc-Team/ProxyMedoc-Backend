@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_DATE;
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.time.Duration;
 import java.util.Map;
 import org.springframework.http.MediaType;
@@ -38,9 +40,10 @@ public class NotificationController {
     @GetMapping("/me")
     public Mono<Map<String, Object>> mesNotifications(@RequestParam(required = false) Boolean nonLues,
                                                       @RequestParam(required = false) Integer page,
-                                                      @RequestParam(required = false) Integer taille) {
+                                                      @RequestParam(required = false) Integer taille,
+                                                      @RequestParam(required = false) String tri) {
         return lecteur().flatMap(l -> notifications.mesNotifications(l, Boolean.TRUE.equals(nonLues),
-                        Pagination.de(page, taille)))
+                        Pagination.de(page, taille, Tri.lire(tri, TRI_DATE, null))))
                 .map(p -> Payloads.page(p, Payloads::notification));
     }
 

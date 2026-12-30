@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_DATE;
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -40,9 +42,10 @@ public class AdminPharmacieController {
     @GetMapping
     public Mono<Map<String, Object>> lister(@RequestParam(required = false) String statut,
                                             @RequestParam(required = false) Integer page,
-                                            @RequestParam(required = false) Integer taille) {
+                                            @RequestParam(required = false) Integer taille,
+                                            @RequestParam(required = false) String tri) {
         StatutPharmacie s = statut(statut);
-        return pharmacies.parStatut(s, Pagination.de(page, taille))
+        return pharmacies.parStatut(s, Pagination.de(page, taille, Tri.lire(tri, TRI_DATE, null)))
                 .map(p -> Payloads.page(p, ph -> Payloads.pharmacieDto(ph, true)));
     }
 
