@@ -38,6 +38,21 @@ public class ReorientationService {
         this.creation = creation;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private HistoriqueReservationPort historique;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.r2dbc.core.DatabaseClient db;
+
+    private static final String MARQUE = "Réorientée";
+
+    /** Verrouille l'ancienne réservation : deux demandes simultanées ne passent pas toutes les deux. */
+    private Mono<Boolean> dejaReorientee(Long id) {
+        return db.sql("SELECT id FROM reservation WHERE id = :id FOR UPDATE")
+                .bind("id", id)
+                .fetch().all()
+                .then(historique.parReservation(id).any(e -> MARQUE.equals(e.motif())));
+    }
+
     @Transactional
     public Mono<Reservation> reorienter(Long id, Utilisateur patient, Long pharmacieId, LocalDate dateLimite) {
         return reservations.findById(id)
@@ -55,13 +70,18 @@ public class ReorientationService {
                     }
                     Mono<Void> transfert = ancienne.getPrescriptionId() == null ? Mono.empty()
                             : ordonnances.transfererPartage(ancienne.getPrescriptionId(), patient, pharmacieId).then();
-                    return transfert
+                    Mono<Reservation> nouvelle = transfert
                             .then(lignes.parReservation(id)
                                     .concatMap(l -> equivalent(ancienne, l, pharmacieId))
                                     .collectList())
                             .flatMap(demandees -> creation.creer(patient, new DemandeReservation(pharmacieId,
                                     demandees, dateLimite == null ? LocalDate.now().plusDays(7) : dateLimite,
                                     ancienne.getPrescriptionId())));
+                    return dejaReorientee(id).flatMap(deja -> deja
+                            ? Mono.error(new TransitionInterditeException("Cette réservation a déjà été réorientée"))
+                            : nouvelle.flatMap(r -> historique.ajouter(new HistoriqueReservationPort.Etape(
+                                            id, s, s, patient.getId(), MARQUE, null))
+                                    .thenReturn(r)));
                 });
     }
 
