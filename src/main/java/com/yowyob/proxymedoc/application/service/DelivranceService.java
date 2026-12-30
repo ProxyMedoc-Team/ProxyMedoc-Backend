@@ -34,6 +34,7 @@ public class DelivranceService {
     private record Remise(LigneReservation ligne, int quantite, RecuRepositoryPort.Ligne recu) {
     }
 
+    private final AuditMetier audit;
     private final ReservationRepositoryPort reservations;
     private final LigneReservationRepositoryPort lignes;
     private final HistoriqueReservationPort historique;
@@ -51,7 +52,8 @@ public class DelivranceService {
             HistoriqueReservationPort historique, MedicamentRepositoryPort medicaments,
             PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks, PrescriptionRepositoryPort prescriptions,
             @Lazy PrescriptionsEngagementUseCase engagement, @Lazy HabilitationPort habilitations,
-            RecuRepositoryPort recus, EvenementsPort evenements, DatabaseClient db) {
+            RecuRepositoryPort recus, EvenementsPort evenements, DatabaseClient db, AuditMetier audit) {
+        this.audit = audit;
         this.reservations = reservations;
         this.lignes = lignes;
         this.historique = historique;
@@ -193,6 +195,10 @@ public class DelivranceService {
                         remises.stream().map(Remise::recu).toList())))
                 .flatMap(numero -> historique.ajouter(new HistoriqueReservationPort.Etape(r.getId(),
                                 StatutReservation.PRETE, StatutReservation.RETIREE, titulaire.getId(), null, null))
+                        .then(audit.enregistrer(titulaire, "OFFICINE", r.getPharmacieId(), "RESERVATION", r.getId(),
+                                "RESERVATION_DELIVREE", "PRETE", "RETIREE"))
+                        .then(audit.enregistrer(titulaire, "OFFICINE", r.getPharmacieId(), "RESERVATION", r.getId(),
+                                "RECU_EMIS", null, "EMIS"))
                         .then(evenements.publier(new ReservationChangee(r.getId(), r.getPatientId(),
                                 r.getPharmacieId(), StatutReservation.RETIREE, r.getDateExpiration())))
                         .thenReturn(numero));

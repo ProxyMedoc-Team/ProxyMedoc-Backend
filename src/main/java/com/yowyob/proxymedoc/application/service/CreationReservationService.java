@@ -18,6 +18,7 @@ import reactor.core.publisher.Mono;
 @Service
 public class CreationReservationService {
 
+    private final AuditMetier audit;
     private final ReservationRepositoryPort reservations;
     private final LigneReservationRepositoryPort lignes;
     private final HistoriqueReservationPort historique;
@@ -33,7 +34,8 @@ public class CreationReservationService {
             HistoriqueReservationPort historique, MedicamentRepositoryPort medicaments,
             PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks, PrescriptionRepositoryPort prescriptions,
             CorrespondancesUseCase correspondances, @Lazy  PrescriptionsEngagementUseCase engagement,
-            EvenementsPort evenements) {
+            EvenementsPort evenements, AuditMetier audit) {
+        this.audit = audit;
         this.reservations = reservations;
         this.lignes = lignes;
         this.historique = historique;
@@ -71,6 +73,8 @@ public class CreationReservationService {
                             .concatMap(p -> bloquer(saved, p))
                             .then(historique.ajouter(new HistoriqueReservationPort.Etape(
                                     saved.getId(), null, saved.getStatut(), patient.getId(), null, null)))
+                            .then(audit.enregistrer(patient, "OFFICINE", saved.getPharmacieId(), "RESERVATION", saved.getId(),
+                                    "RESERVATION_CREEE", null, saved.getStatut().name()))
                             .then(evenements.publier(new ReservationChangee(saved.getId(), saved.getPatientId(),
                                     saved.getPharmacieId(), saved.getStatut(), saved.getDateExpiration())))
                             .thenReturn(saved));

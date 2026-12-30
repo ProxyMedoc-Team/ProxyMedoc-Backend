@@ -22,6 +22,7 @@ public class AnnulationReservationService implements AbonneEvenements {
 
     private static final String OUVERTES = "('EN_ATTENTE', 'VALIDE', 'EN_PREPARATION', 'PRETE')";
 
+    private final AuditMetier audit;
     private final ReservationsUseCase reservations;
     private final ReservationRepositoryPort depot;
     private final HistoriqueReservationPort historique;
@@ -31,7 +32,8 @@ public class AnnulationReservationService implements AbonneEvenements {
 
     public AnnulationReservationService(ReservationsUseCase reservations, ReservationRepositoryPort depot,
             HistoriqueReservationPort historique, LiberationLignes liberation, EvenementsPort evenements,
-            DatabaseClient db) {
+            DatabaseClient db, AuditMetier audit) {
+        this.audit = audit;
         this.reservations = reservations;
         this.depot = depot;
         this.historique = historique;
@@ -75,6 +77,8 @@ public class AnnulationReservationService implements AbonneEvenements {
                 .flatMap(r -> liberation.liberer(r)
                         .then(historique.ajouter(new HistoriqueReservationPort.Etape(
                                 id, null, StatutReservation.ANNULEE, null, "Ordonnance close", null)))
+                        .then(audit.enregistrerSysteme("OFFICINE", r.getPharmacieId(), "RESERVATION", id,
+                                "RESERVATION_ANNULEE_ORDONNANCE", null, "ANNULEE"))
                         .then(evenements.publier(new ReservationChangee(r.getId(), r.getPatientId(),
                                 r.getPharmacieId(), StatutReservation.ANNULEE, r.getDateExpiration()))));
     }
