@@ -34,7 +34,7 @@ class MouvementStockRepositoryAdapter implements MouvementStockRepositoryPort {
         Query filtre = Query.query(where("stockId").is(stockId));
         Mono<Long> total = template.count(filtre, MouvementStockEntity.class);
         Mono<java.util.List<MouvementStock>> contenu = template
-                .select(filtre.sort(Sort.by(Sort.Direction.DESC, "id")).limit(p.taille()).offset(p.decalage()),
+                .select(filtre.sort(Sort.by(p.inverse(true) ? Sort.Direction.ASC : Sort.Direction.DESC, "id")).limit(p.taille()).offset(p.decalage()),
                         MouvementStockEntity.class)
                 .cast(MouvementStock.class)
                 .collectList();

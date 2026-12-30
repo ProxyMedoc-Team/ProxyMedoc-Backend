@@ -22,4 +22,11 @@ interface PharmacieR2dbcRepository extends ReactiveCrudRepository<PharmacieEntit
 
     @Query("SELECT * FROM pharmacie ORDER BY date_creation NULLS FIRST, id LIMIT :limite OFFSET :decalage")
     Flux<PharmacieEntity> page(int limite, long decalage);
+
+    // TEC-02 : mêmes pages dans l'ordre inverse (?tri=date ou -date).
+    @Query("SELECT * FROM pharmacie WHERE statut = :statut ORDER BY date_creation DESC NULLS LAST, id DESC LIMIT :limite OFFSET :decalage")
+    Flux<PharmacieEntity> pageParStatutInverse(String statut, int limite, long decalage);
+
+    @Query("SELECT * FROM pharmacie ORDER BY date_creation DESC NULLS LAST, id DESC LIMIT :limite OFFSET :decalage")
+    Flux<PharmacieEntity> pageInverse(int limite, long decalage);
 }

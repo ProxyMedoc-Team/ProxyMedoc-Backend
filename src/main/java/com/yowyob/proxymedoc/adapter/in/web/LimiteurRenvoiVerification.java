@@ -1,6 +1,5 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
-import java.net.InetSocketAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -100,18 +99,7 @@ public class LimiteurRenvoiVerification {
 
     /** IP du client : celle de la connexion, ou celle posée par le proxy de confiance. */
     public String ipCliente(ServerHttpRequest requete) {
-        if (proxyDeConfiance) {
-            String transmis = requete.getHeaders().getFirst("X-Forwarded-For");
-            if (transmis != null && !transmis.isBlank()) {
-                String[] parties = transmis.split(",");
-                String derniere = parties[parties.length - 1].trim();
-                if (!derniere.isEmpty()) {
-                    return derniere;
-                }
-            }
-        }
-        InetSocketAddress adresse = requete.getRemoteAddress();
-        return adresse == null || adresse.getAddress() == null ? null : adresse.getAddress().getHostAddress();
+        return IpCliente.de(requete, proxyDeConfiance);
     }
 
     private void verifierPlafond(Deque<Instant> h, int plafond, Instant maintenant, String message) {

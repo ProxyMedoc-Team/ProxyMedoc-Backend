@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_DATE;
+import com.yowyob.proxymedoc.domain.model.Pagination;
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,9 +35,10 @@ public class AdminEffacementController {
     @GetMapping
     public Mono<Map<String, Object>> lister(@RequestParam(required = false) String statut,
                                             @RequestParam(required = false) Integer page,
-                                            @RequestParam(required = false) Integer taille) {
+                                            @RequestParam(required = false) Integer taille,
+                                            @RequestParam(required = false) String tri) {
         return courant.requis()
-                .flatMap(u -> conformite.effacements(u, statut, page, taille))
+                .flatMap(u -> conformite.effacements(u, statut, Pagination.de(page, taille, Tri.lire(tri, TRI_DATE, null))))
                 .map(p -> Payloads.page(p, PayloadsConformite::effacement));
     }
 

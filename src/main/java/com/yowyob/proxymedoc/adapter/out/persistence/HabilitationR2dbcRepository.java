@@ -30,4 +30,11 @@ interface HabilitationR2dbcRepository extends ReactiveCrudRepository<Habilitatio
 
     @Query("SELECT COUNT(*) FROM habilitation WHERE " + STATUT_EFFECTIF + " = :statut")
     Mono<Long> compterParStatut(String statut, LocalDate jour);
+
+    // TEC-02 : mêmes pages dans l'ordre inverse (?tri=date ou -date).
+    @Query("SELECT * FROM habilitation WHERE " + STATUT_EFFECTIF + " = :statut ORDER BY date_demande DESC, id DESC LIMIT :limite OFFSET :decalage")
+    Flux<HabilitationEntity> pageParStatutInverse(String statut, LocalDate jour, int limite, long decalage);
+
+    @Query("SELECT * FROM habilitation ORDER BY date_demande, id LIMIT :limite OFFSET :decalage")
+    Flux<HabilitationEntity> pageInverse(int limite, long decalage);
 }

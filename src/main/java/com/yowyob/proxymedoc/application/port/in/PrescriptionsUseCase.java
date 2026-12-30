@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.port.in;
 
+import com.yowyob.proxymedoc.domain.model.Pagination;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -45,7 +46,7 @@ public interface PrescriptionsUseCase {
      * s'ils ne sont pas nuls.
      */
     Mono<Page<PrescriptionDetaillee>> lister(Utilisateur user, EtatPrescription etat, OrigineOrdonnance origine,
-                                             Integer page, Integer taille);
+                                             Pagination pagination);
 
     /** ORD-03 : avec le reliquat par ligne. */
     Mono<PrescriptionDetaillee> obtenir(UUID id, Utilisateur user);

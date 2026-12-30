@@ -43,7 +43,7 @@ class PersonnelServiceTest {
     private final UtilisateurRepositoryPort utilisateurs = mock(UtilisateurRepositoryPort.class);
     private final PharmacieRepositoryPort pharmacies = mock(PharmacieRepositoryPort.class);
     private final EvenementsPort evenements = mock(EvenementsPort.class);
-    private final PersonnelService service = new PersonnelService(membres, utilisateurs, pharmacies, evenements);
+    private final PersonnelService service = new PersonnelService(membres, utilisateurs, pharmacies, evenements, AuditMetierTestSupport.succes());
 
     private final Utilisateur titulaire = Fixtures.pharmacien(2, 10L);
     private final Utilisateur invite = Fixtures.patient(5);

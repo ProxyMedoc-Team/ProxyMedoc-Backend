@@ -1306,23 +1306,33 @@ Sans route :
 
 ## 15. Bloc 6 · Traçabilité et socle technique
 
+Détails, règles et choix : [docs/AUDIT.md](docs/AUDIT.md) ; sauvegarde : [docs/SAUVEGARDE.md](docs/SAUVEGARDE.md).
+
 | Méthode | Route | Accès | Corps / remarque | ID | État |
 |---|---|---|---|---|---|
-| GET | `/api/admin/audit/verification` | Admin, Auditeur | contrôle de la chaîne d'empreintes | AUD-02 | nouvelle |
-| GET | `/api/audit?acteur=&objet=&du=&au=&page=` | Connecté | filtré selon le rôle | AUD-03 | nouvelle |
-| GET | `/api/fichiers/{id}/lien` | Connecté | { url, expireLe } ; les photos publiques restent sous /uploads | TEC-03 | nouvelle |
-| GET | `/actuator/health` | Public | à exposer | TEC-04 | **à modifier** |
-| GET | `/actuator/metrics` | Admin | à exposer | TEC-04 | **à modifier** |
-| GET | `/swagger-ui.html` | Public |  | TEC-06 | existe |
-| GET | `/v3/api-docs` | Public |  | TEC-06 | existe |
+| GET | `/api/admin/audit/verification` | Admin (le rôle Auditeur n'existe pas encore) | `{ valide, lignesVerifiees, premiereRupture: { rang, raison } \| null }` | AUD-02 | livrée |
+| GET | `/api/audit?acteur=&objet=&du=&au=&page=&taille=&tri=` | Connecté | admin : tout (avec l'IP) ; titulaire : son officine ; les autres : leurs actions. `objet` = `TYPE` ou `TYPE:id` ; `du`, `au` = `AAAA-MM-JJ` | AUD-03 | livrée |
+| GET | `/api/fichiers/{id}/lien` | Connecté | `{ url, expireLe }` (5 min). `id` : `ordonnance-{id}`, `habilitation-{id}-{n}`, `pharmacie-{id}-agrement\|rc` ; 404 si absent ou d'un tiers | TEC-03 | livrée |
+| GET | `/api/fichiers/telecharger?jeton=` | Public (le jeton signé tient lieu d'autorisation) | le fichier ; 404 si le jeton est faux ou expiré | TEC-03 | livrée |
+| GET | `/actuator/health` | Public |  | TEC-04 | existe |
+| GET | `/actuator/metrics` | Admin | `http.server.requests` : volumes, statuts, médiane et centiles 95/99 | TEC-04 | livrée |
+| GET | `/swagger-ui.html` | Public (désactivé en production) |  | TEC-06 | existe |
+| GET | `/v3/api-docs` | Public (désactivé en production) |  | TEC-06 | existe |
 
-Sans route : 
-- AUD-01 : Pas de route : écrit par chaque action.
-- AUD-04 : Pas de route : en-tête Idempotency-Key accepté par tous les POST, PUT, PATCH et DELETE.
-- AUD-05 : Pas de route : automatique.
-- TEC-01 : Pas de route : champ version dans les corps et les réponses ; conflit → 409.
-- TEC-02 : Pas de route : paramètres ?page=&taille=&tri= sur toutes les listes.
-- TEC-05 : Pas de route : script de sauvegarde côté serveur.
+Sans route :
+- **AUD-01** : chaque action importante écrit dans le journal, dans sa propre transaction. Ce qui
+  est enregistré (IP, application, correlationId…) est décrit dans docs/AUDIT.md.
+- **AUD-04** : en-tête `Idempotency-Key` accepté par tous les POST, PUT, PATCH et DELETE d'un
+  utilisateur connecté. Une requête rejouée reçoit la même réponse avec `Idempotent-Replayed: true` ;
+  409 si la première est encore en cours, 422 si la clé a servi pour une autre route.
+- **AUD-05** : les refus 403 et les 404 sur l'objet d'un tiers sont écrits dans le journal
+  (`ACCES_REFUSE`) et dans les logs.
+- **TEC-01** : champ version dans les corps et les réponses ; conflit → 409 (existait déjà).
+- **TEC-02** : `?page=&taille=&tri=` sur toutes les listes. `tri=date`, `tri=-date` ou `tri=date,desc` ;
+  offres de l'officine : `denomination`, `disponible`, `prix`. Un champ inconnu renvoie 400.
+- **TEC-05** : `scripts/sauvegarde.sh` et `scripts/restaurer.sh` (essai de restauration documenté).
+- **En-têtes** : `X-Correlation-Id` (renvoyé dans chaque réponse), `X-Client-Application` (facultatif,
+  ex. `proxymedoc-web`, inscrit au journal), `Idempotency-Key`.
 
 ## 16. Bloc 7 · Administration et conformité
 

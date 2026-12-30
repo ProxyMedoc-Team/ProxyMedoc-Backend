@@ -42,7 +42,7 @@ class OffreServiceTest {
         stocks = mock(StockRepositoryPort.class);
         pharmacies = mock(PharmacieRepositoryPort.class);
         service = new OffreService(medicaments, stocks, mock(MouvementStockRepositoryPort.class), pharmacies,
-                mock(GestionStock.class));
+                mock(GestionStock.class), AuditMetierTestSupport.succes());
         Medicament mAmox = medicament(5, 10L, "Amoxicilline", "500 mg");
         Medicament mPara = medicament(6, 10L, "Paracétamol", "500 mg");
         Medicament mIbu = medicament(7, 10L, "Ibuprofène", "400 mg");
@@ -69,6 +69,27 @@ class OffreServiceTest {
                 .isEqualTo(1);
         assertThat(service.mesOffres(pharmacien(2, 10L), null, null, true, Pagination.de(0, 20)).block().contenu())
                 .extracting(o -> o.medicament().getId()).containsExactly(6L);
+    }
+
+    @Test
+    void laListeDeLOfficineSeTrieParDisponibleOuParPrix() {
+        var parDisponible = service.mesOffres(pharmacien(2, 10L), null, null, null,
+                Pagination.de(0, 20, com.yowyob.proxymedoc.domain.model.Tri.decroissant("disponible"))).block();
+        assertThat(parDisponible.contenu()).extracting(o -> o.medicament().getId()).containsExactly(5L, 7L, 6L);
+        var parPrix = service.mesOffres(pharmacien(2, 10L), null, null, null,
+                Pagination.de(0, 20, com.yowyob.proxymedoc.domain.model.Tri.croissant("prix"))).block();
+        assertThat(parPrix.contenu()).extracting(o -> o.medicament().getId()).containsExactly(6L, 5L, 7L);
+    }
+
+    @Test
+    void desactiverEtReactiverUneOffreSontAudites() {
+        var capture = AuditMetierTestSupport.capturer();
+        var audite = new OffreService(medicaments, stocks, mock(MouvementStockRepositoryPort.class), pharmacies,
+                mock(GestionStock.class), capture.audit());
+        audite.desactiver(pharmacien(2, 10L), 5L).block();
+        audite.reactiver(pharmacien(2, 10L), 5L).block();
+        assertThat(capture.evenements()).extracting(e -> e.action()).containsExactly("OFFRE_DESACTIVEE", "OFFRE_REACTIVEE");
+        assertThat(capture.evenements().getFirst().contexteId()).isEqualTo("10");
     }
 
     @Test

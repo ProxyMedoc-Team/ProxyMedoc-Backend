@@ -38,8 +38,8 @@ class DemandeEffacementRepositoryAdapter implements DemandeEffacementRepositoryP
     public Mono<Page<DemandeEffacement>> page(DemandeEffacement.Statut statut, Pagination p) {
         Mono<Long> total = statut == null ? repository.count() : repository.countByStatut(statut.name());
         Mono<List<DemandeEffacement>> contenu = (statut == null
-                ? repository.page(p.taille(), p.decalage())
-                : repository.pageParStatut(statut.name(), p.taille(), p.decalage()))
+                ? (p.inverse(false) ? repository.pageInverse(p.taille(), p.decalage()) : repository.page(p.taille(), p.decalage()))
+                : (p.inverse(false) ? repository.pageParStatutInverse(statut.name(), p.taille(), p.decalage()) : repository.pageParStatut(statut.name(), p.taille(), p.decalage())))
                 .cast(DemandeEffacement.class)
                 .collectList();
         return Mono.zip(contenu, total).map(t -> new Page<>(t.getT1(), p.page(), p.taille(), t.getT2()));

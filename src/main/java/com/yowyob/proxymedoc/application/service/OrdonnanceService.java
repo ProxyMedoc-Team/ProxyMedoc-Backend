@@ -7,6 +7,7 @@ import java.util.UUID;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import com.yowyob.proxymedoc.application.port.out.EvenementsPort;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase;
 import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
@@ -42,16 +43,21 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     private final StockageFichiersPort fichiers;
     private final EvenementsPort evenements;
     private final PrescriptionRepositoryPort transcriptions;
+    private final TransactionalOperator transaction;
+    private final AuditMetier audit;
 
     public OrdonnanceService(OrdonnanceRepositoryPort ordonnances, PharmacieRepositoryPort pharmacies,
                              UtilisateurRepositoryPort utilisateurs, StockageFichiersPort fichiers,
-                             EvenementsPort evenements, PrescriptionRepositoryPort transcriptions) {
+                             EvenementsPort evenements, PrescriptionRepositoryPort transcriptions,
+                             TransactionalOperator transaction, AuditMetier audit) {
         this.ordonnances = ordonnances;
         this.pharmacies = pharmacies;
         this.utilisateurs = utilisateurs;
         this.fichiers = fichiers;
         this.evenements = evenements;
         this.transcriptions = transcriptions;
+        this.transaction = transaction;
+        this.audit = audit;
     }
 
     @Override
@@ -73,10 +79,15 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                     String empreinte = Empreinte.sha256(fichier.contenu());
                     return ordonnances.existsByEmpreinte(empreinte)
                             .flatMap(doublon -> fichiers.stocker(fichier, "ordonnances", "fichiers", TypeFichier.ORDONNANCE)
-                                    .flatMap(url -> ordonnances.save(Ordonnance.envoyer(patient.getId(), pharmacieId,
-                                            url, empreinte, doublon))))
-                            .flatMap(saved -> evenements.publier(changement(saved))
-                                    .thenReturn(new OrdonnanceDetaillee(saved, patient.nomAffiche(), pharmacie.getNom(), null)));
+                                    .flatMap(url -> Mono.defer(() -> ordonnances.save(Ordonnance.envoyer(
+                                                    patient.getId(), pharmacieId, url, empreinte, doublon)))
+                                            .flatMap(saved -> audit.enregistrer(patient, "OFFICINE", pharmacieId,
+                                                            "ORDONNANCE_PAPIER", saved.getId(),
+                                                            "ORDONNANCE_PAPIER_DEPOSEE", null, saved.getStatut().name())
+                                                    .then(evenements.publier(changement(saved)))
+                                                    .thenReturn(new OrdonnanceDetaillee(saved, patient.nomAffiche(),
+                                                            pharmacie.getNom(), null)))
+                                            .as(transaction::transactional)));
                 });
     }
 
@@ -112,8 +123,13 @@ public class OrdonnanceService implements OrdonnancesUseCase {
     public Mono<OrdonnanceDetaillee> changerStatut(Long id, Utilisateur user, StatutOrdonnance statut, String commentaire) {
         return trouverVisible(id, user)
                 .flatMap(o -> {
+                    StatutOrdonnance ancienStatut = o.getStatut();
                     o.changerStatut(user, statut, commentaire);
-                    return ordonnances.save(o);
+                    return ordonnances.save(o)
+                            .flatMap(saved -> audit.enregistrer(user, "OFFICINE", saved.getPharmacieId(),
+                                            "ORDONNANCE_PAPIER", saved.getId(), "ORDONNANCE_PAPIER_STATUT_MODIFIE",
+                                            ancienStatut.name(), saved.getStatut().name())
+                                    .thenReturn(saved));
                 })
                 .flatMap(saved -> evenements.publier(changement(saved)).thenReturn(saved))
                 .flatMap(saved -> detailler(List.of(saved)).single());
@@ -128,8 +144,14 @@ public class OrdonnanceService implements OrdonnancesUseCase {
                         return Mono.error(new TransitionInterditeException(
                                 "Cette ordonnance a déjà été transcrite : sa vérification ne peut plus changer"));
                     }
+                    ResultatVerification ancienResultat = o.getResultatVerification();
                     o.verifier(user, resultat, motif, LocalDateTime.now());
-                    return ordonnances.save(o);
+                    return ordonnances.save(o)
+                            .flatMap(saved -> audit.enregistrer(user, "OFFICINE", saved.getPharmacieId(),
+                                            "ORDONNANCE_PAPIER", saved.getId(), "ORDONNANCE_PAPIER_VERIFIEE",
+                                            ancienResultat == null ? "NON_VERIFIEE" : ancienResultat.name(),
+                                            saved.getResultatVerification().name())
+                                    .thenReturn(saved));
                 }))
                 .flatMap(saved -> detailler(List.of(saved)).single());
     }

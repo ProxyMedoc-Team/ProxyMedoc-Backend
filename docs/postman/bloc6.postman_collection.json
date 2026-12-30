@@ -1,0 +1,320 @@
+{
+  "info": {
+    "name": "ProxyMédoc · Bloc 6 · Traçabilité et socle technique",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "AUD-02 à AUD-05, TEC-02 à TEC-04. Règles : docs/AUDIT.md. Variables : baseUrl, token (jeton d'accès), tokenAdmin."
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "tokenAdmin",
+      "value": ""
+    },
+    {
+      "key": "cle",
+      "value": "{{$guid}}"
+    }
+  ],
+  "item": [
+    {
+      "name": "AUD-02 · Vérifier la chaîne (admin)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenAdmin}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/admin/audit/verification",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "admin",
+            "audit",
+            "verification"
+          ]
+        },
+        "description": "{ valide, lignesVerifiees, premiereRupture: { rang, raison } | null }"
+      }
+    },
+    {
+      "name": "AUD-03 · Mon historique",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/audit?page=0&taille=20",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "audit"
+          ],
+          "query": [
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "taille",
+              "value": "20"
+            }
+          ]
+        },
+        "description": "Admin : tout ; titulaire : son officine ; autres : leurs actions."
+      }
+    },
+    {
+      "name": "AUD-03 · Historique d'un objet, plus anciens d'abord",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/audit?objet=RESERVATION:1&du=2026-12-01&au=2026-12-31&tri=date",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "audit"
+          ],
+          "query": [
+            {
+              "key": "objet",
+              "value": "RESERVATION:1"
+            },
+            {
+              "key": "du",
+              "value": "2026-12-01"
+            },
+            {
+              "key": "au",
+              "value": "2026-12-31"
+            },
+            {
+              "key": "tri",
+              "value": "date"
+            }
+          ]
+        },
+        "description": "objet = TYPE ou TYPE:id ; du/au = AAAA-MM-JJ (UTC, inclus)."
+      }
+    },
+    {
+      "name": "AUD-04 · Créer une réservation (idempotente)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "reservation-demo-1"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/reservations",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "reservations"
+          ]
+        },
+        "description": "Rejouer la même requête avec la même clé renvoie la même réponse, avec Idempotent-Replayed: true. Même clé sur une autre route : 422.",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"medicamentId\": 1,\n  \"pharmacieId\": 1,\n  \"quantite\": 1\n}"
+        }
+      }
+    },
+    {
+      "name": "TEC-02 · Mes offres triées par disponible décroissant",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/officine/offres?tri=-disponible&page=0&taille=20",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "officine",
+            "offres"
+          ],
+          "query": [
+            {
+              "key": "tri",
+              "value": "-disponible"
+            },
+            {
+              "key": "page",
+              "value": "0"
+            },
+            {
+              "key": "taille",
+              "value": "20"
+            }
+          ]
+        },
+        "description": "tri = denomination (défaut), disponible ou prix ; -champ ou champ,desc pour décroissant."
+      }
+    },
+    {
+      "name": "TEC-02 · Tri inconnu (400)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/notifications/me?tri=titre",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications",
+            "me"
+          ],
+          "query": [
+            {
+              "key": "tri",
+              "value": "titre"
+            }
+          ]
+        },
+        "description": "Un champ non permis renvoie 400 avec la liste des champs acceptés."
+      }
+    },
+    {
+      "name": "TEC-03 · Lien vers une ordonnance papier",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/fichiers/ordonnance-1/lien",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "fichiers",
+            "ordonnance-1",
+            "lien"
+          ]
+        },
+        "description": "Réponse { url, expireLe } ; l'url est valable 5 minutes. Autres id : habilitation-{id}-{n}, pharmacie-{id}-agrement|rc."
+      }
+    },
+    {
+      "name": "TEC-03 · Télécharger par le lien (sans jeton d'accès)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/fichiers/telecharger?jeton=COLLER_LE_JETON",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "fichiers",
+            "telecharger"
+          ],
+          "query": [
+            {
+              "key": "jeton",
+              "value": "COLLER_LE_JETON"
+            }
+          ]
+        },
+        "description": "Coller la partie jeton de l'url renvoyée par la requête précédente. 404 si faux ou expiré."
+      }
+    },
+    {
+      "name": "TEC-04 · Temps de réponse (admin)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{tokenAdmin}}"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/actuator/metrics/http.server.requests",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "actuator",
+            "metrics",
+            "http.server.requests"
+          ]
+        },
+        "description": "Volumes, statuts, médiane et centiles 95/99. Filtrer : ?tag=uri:/api/reservations&tag=status:500"
+      }
+    },
+    {
+      "name": "TEC-04 · Santé (public)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/actuator/health",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "actuator",
+            "health"
+          ]
+        }
+      }
+    }
+  ]
+}

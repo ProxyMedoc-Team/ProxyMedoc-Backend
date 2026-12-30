@@ -26,4 +26,10 @@ interface NotificationR2dbcRepository extends ReactiveCrudRepository<Notificatio
     @Modifying
     @Query("UPDATE notification SET est_lue = TRUE WHERE destinataire_id = :destinataireId AND est_lue = FALSE")
     Mono<Long> marquerToutesLues(Long destinataireId);
+
+    // TEC-02 : ?tri=date (les plus anciennes d'abord).
+    Flux<NotificationEntity> findByDestinataireIdOrderByDateEnvoiAscIdAsc(Long destinataireId, Pageable page);
+
+    Flux<NotificationEntity> findByDestinataireIdAndEstLueFalseOrderByDateEnvoiAscIdAsc(Long destinataireId,
+                                                                                    Pageable page);
 }

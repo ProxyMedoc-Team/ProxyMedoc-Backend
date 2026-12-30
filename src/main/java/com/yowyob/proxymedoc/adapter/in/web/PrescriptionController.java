@@ -1,5 +1,8 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_DATE;
+import com.yowyob.proxymedoc.domain.model.Pagination;
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Locale;
@@ -126,11 +129,13 @@ public class PrescriptionController {
     public Mono<Map<String, Object>> lister(@RequestParam(required = false) String statut,
                                             @RequestParam(required = false) String origine,
                                             @RequestParam(required = false) Integer page,
-                                            @RequestParam(required = false) Integer taille) {
+                                            @RequestParam(required = false) Integer taille,
+                                            @RequestParam(required = false) String tri) {
+        Pagination pagination = Pagination.de(page, taille, Tri.lire(tri, TRI_DATE, null));
         EtatPrescription etat = enumeration(EtatPrescription.class, statut, "Statut");
         OrigineOrdonnance provenance = enumeration(OrigineOrdonnance.class, origine, "Origine");
         return courant.requis()
-                .flatMap(u -> prescriptions.lister(u, etat, provenance, page, taille))
+                .flatMap(u -> prescriptions.lister(u, etat, provenance, pagination))
                 .map(p -> Payloads.page(p, Payloads::prescription));
     }
 

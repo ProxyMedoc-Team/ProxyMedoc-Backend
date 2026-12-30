@@ -19,3 +19,7 @@ databaseChangeLog:
       file: db/changelog/009-bloc7-administration.sql
   - include:
       file: db/changelog/010-rec03-couverture.sql
+  - include:
+      file: db/changelog/014-bloc6-audit.sql
+  - include:
+      file: db/changelog/015-bloc6-idempotence.sql

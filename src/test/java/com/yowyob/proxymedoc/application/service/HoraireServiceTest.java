@@ -47,7 +47,7 @@ class HoraireServiceTest {
         pharmacies = mock(PharmacieRepositoryPort.class);
         evenements = mock(EvenementsPort.class);
         when(evenements.publier(any())).thenReturn(Mono.empty());
-        service = new HoraireService(horaires, gardes, pharmacies, evenements);
+        service = new HoraireService(horaires, gardes, pharmacies, evenements, AuditMetierTestSupport.succes());
         when(pharmacies.findById(10L)).thenReturn(Mono.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(pharmacies.findAllById(any())).thenReturn(Flux.just(pharmacie(10, StatutPharmacie.VALIDEE)));
         when(gardes.save(any())).thenAnswer(inv -> {

@@ -34,6 +34,12 @@ management:
       exposure:
         # metrics : réservé au rôle ADMIN (SecurityConfiguration), jamais public.
         include: health,info,metrics
+  # TEC-04 : temps de réponse (médiane, 95e et 99e centiles) et taux d'erreurs par route et statut,
+  # lisibles sur /actuator/metrics/http.server.requests (admin).
+  metrics:
+    distribution:
+      percentiles:
+        http.server.requests: 0.5,0.95,0.99
 
 springdoc:
   # Documentation interactive : pratique en développement, désactivée en production
@@ -54,6 +60,16 @@ yowyob:
 app:
   # Fichiers envoyés (photos, notices, documents légaux, ordonnances).
   upload-dir: ${UPLOAD_DIR:uploads}
+  # TEC-03 : liens de téléchargement des fichiers privés (secret partagé entre instances, durée).
+  fichiers:
+    secret-liens: ${FICHIERS_SECRET_LIENS:}
+    duree-lien: ${FICHIERS_DUREE_LIEN:PT5M}
+  # AUD-01 : application inscrite au journal quand le client ne se nomme pas (X-Client-Application).
+  audit:
+    application: ${AUDIT_APPLICATION:proxymedoc-backend}
+  # AUD-04 : purge horaire des réponses Idempotency-Key de plus de 24 h.
+  idempotence:
+    purge-cron: ${IDEMPOTENCE_PURGE_CRON:0 5 * * * *}
   # Comptes qui reçoivent automatiquement le rôle ADMIN à leur première connexion (séparés par des virgules).
   admin:
     emails: ${ADMIN_EMAILS:}

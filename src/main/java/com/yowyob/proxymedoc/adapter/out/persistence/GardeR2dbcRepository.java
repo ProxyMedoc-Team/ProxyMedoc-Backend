@@ -23,4 +23,11 @@ interface GardeR2dbcRepository extends ReactiveCrudRepository<GardeEntity, Long>
 
     @Query("SELECT COUNT(*) FROM garde WHERE statut = :statut")
     Mono<Long> compterParStatut(String statut);
+
+    // TEC-02 : mêmes pages dans l'ordre inverse (?tri=date ou -date).
+    @Query("SELECT * FROM garde WHERE statut = :statut ORDER BY date_demande, id LIMIT :limite OFFSET :decalage")
+    Flux<GardeEntity> pageParStatutInverse(String statut, int limite, long decalage);
+
+    @Query("SELECT * FROM garde ORDER BY date_demande, id LIMIT :limite OFFSET :decalage")
+    Flux<GardeEntity> pageInverse(int limite, long decalage);
 }
