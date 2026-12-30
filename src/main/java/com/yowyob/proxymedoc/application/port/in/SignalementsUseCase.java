@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.port.in;
 
+import com.yowyob.proxymedoc.domain.model.Pagination;
 import java.util.List;
 import com.yowyob.proxymedoc.domain.model.Signalement;
 import com.yowyob.proxymedoc.domain.model.Utilisateur;
@@ -20,7 +21,7 @@ public interface SignalementsUseCase {
     Mono<List<Signalement>> mesSignalements(Utilisateur patient);
 
     /** Membre de l'officine (titulaire ou préparateur) ; statut null = tous. */
-    Mono<Page<Signalement>> deMonOfficine(Utilisateur membre, String statut, Integer page, Integer taille);
+    Mono<Page<Signalement>> deMonOfficine(Utilisateur membre, String statut, Pagination pagination);
 
     /** 409 si déjà traité. */
     Mono<Signalement> traiter(Utilisateur membre, Long id, String reponse);

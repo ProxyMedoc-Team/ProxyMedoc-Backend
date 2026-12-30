@@ -45,9 +45,11 @@ public class HoraireService implements HorairesUseCase {
     private final GardeRepositoryPort gardes;
     private final PharmacieRepositoryPort pharmacies;
     private final EvenementsPort evenements;
+    private final AuditMetier audit;
 
     public HoraireService(HorairesRepositoryPort horaires, GardeRepositoryPort gardes, PharmacieRepositoryPort pharmacies,
-                          EvenementsPort evenements) {
+                          EvenementsPort evenements, AuditMetier audit) {
+        this.audit = audit;
         this.horaires = horaires;
         this.gardes = gardes;
         this.pharmacies = pharmacies;
@@ -209,6 +211,7 @@ public class HoraireService implements HorairesUseCase {
                                             "Une garde validée de cette officine couvre déjà une partie de cette période"))
                                     : changer(g, StatutGarde.VALIDEE, null, admin.getId()));
                 })
+                .flatMap(g -> auditerDecision(admin, g, "GARDE_VALIDEE").thenReturn(g))
                 .flatMap(g -> evenements.publier(new GardeDecidee(g.getId(), g.getPharmacieId(), g.getDebut(),
                                 g.getFin(), true, null))
                         .then(detailler(List.of(g)).map(List::getFirst)));
@@ -228,9 +231,16 @@ public class HoraireService implements HorairesUseCase {
                     g.verifierEnAttente();
                     return changer(g, StatutGarde.REJETEE, m, admin.getId());
                 })
+                .flatMap(g -> auditerDecision(admin, g, "GARDE_REJETEE").thenReturn(g))
                 .flatMap(g -> evenements.publier(new GardeDecidee(g.getId(), g.getPharmacieId(), g.getDebut(),
                                 g.getFin(), false, m))
                         .then(detailler(List.of(g)).map(List::getFirst)));
+    }
+
+    /** AUD-01 : décision d'admin sur une garde (seule une garde en attente peut être décidée). */
+    private Mono<Void> auditerDecision(Utilisateur admin, Garde g, String action) {
+        return audit.enregistrer(admin, "OFFICINE", g.getPharmacieId(), "GARDE", g.getId(), action,
+                StatutGarde.EN_ATTENTE.name(), g.getStatut().name());
     }
 
     @Override

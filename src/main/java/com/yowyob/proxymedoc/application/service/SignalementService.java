@@ -32,9 +32,11 @@ public class SignalementService implements SignalementsUseCase {
     private final PharmacieRepositoryPort pharmacies;
     private final MedicamentRepositoryPort medicaments;
     private final EvenementsPort evenements;
+    private final AuditMetier audit;
 
     public SignalementService(SignalementRepositoryPort signalements, PharmacieRepositoryPort pharmacies,
-                              MedicamentRepositoryPort medicaments, EvenementsPort evenements) {
+                              MedicamentRepositoryPort medicaments, EvenementsPort evenements, AuditMetier audit) {
+        this.audit = audit;
         this.signalements = signalements;
         this.pharmacies = pharmacies;
         this.medicaments = medicaments;
@@ -63,9 +65,9 @@ public class SignalementService implements SignalementsUseCase {
     }
 
     @Override
-    public Mono<Page<Signalement>> deMonOfficine(Utilisateur membre, String statut, Integer page, Integer taille) {
+    public Mono<Page<Signalement>> deMonOfficine(Utilisateur membre, String statut, Pagination pagination) {
         return ControleAcces.exigerOfficine(membre, "lire les signalements")
-                .flatMap(pharmacieId -> signalements.deLOfficine(pharmacieId, statut(statut), Pagination.de(page, taille)));
+                .flatMap(pharmacieId -> signalements.deLOfficine(pharmacieId, statut(statut), pagination));
     }
 
     @Override
@@ -80,7 +82,10 @@ public class SignalementService implements SignalementsUseCase {
                             ? Mono.just(s)
                             : Mono.error(new TransitionInterditeException("Ce signalement est déjà traité")));
                 })
-                .flatMap(s -> evenements.publier(new SignalementTraite(s.getId(), s.getPatientId())).thenReturn(s));
+                .flatMap(s -> audit.enregistrer(membre, "OFFICINE", s.getPharmacieId(), "SIGNALEMENT", s.getId(),
+                                "SIGNALEMENT_TRAITE", Signalement.Statut.OUVERT.name(), s.getStatut().name())
+                        .then(evenements.publier(new SignalementTraite(s.getId(), s.getPatientId())))
+                        .thenReturn(s));
     }
 
     private Mono<Pharmacie> officineValidee(Long pharmacieId) {

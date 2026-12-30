@@ -60,7 +60,7 @@ class ReservationServiceTest {
         TransactionalOperator transaction = mock(TransactionalOperator.class);
         when(transaction.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
         service = new ReservationService(reservations, medicaments, pharmacies, stocks, utilisateurs, evenements,
-                transaction);
+                transaction, AuditMetierTestSupport.succes());
 
         when(medicaments.findById(5L)).thenReturn(Mono.just(medicament(5, 10L, "Amoxicilline", "500 mg")));
         when(medicaments.findAllById(any())).thenReturn(Flux.just(medicament(5, 10L, "Amoxicilline", "500 mg")));

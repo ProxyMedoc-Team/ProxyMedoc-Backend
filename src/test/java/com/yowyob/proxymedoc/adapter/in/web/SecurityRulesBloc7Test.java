@@ -88,7 +88,7 @@ class SecurityRulesBloc7Test {
             en(autre).post().uri("/api/admin/effacements/6/decider").contentType(MediaType.APPLICATION_JSON)
                     .bodyValue("{\"decision\":\"ACCEPTER\",\"motif\":\"x\"}").exchange().expectStatus().isForbidden();
         }
-        when(conformite.effacements(any(), any(), any(), any())).thenReturn(Mono.just(new Page<>(List.of(), 0, 20, 0)));
+        when(conformite.effacements(any(), any(), any())).thenReturn(Mono.just(new Page<>(List.of(), 0, 20, 0)));
         en(admin).get().uri("/api/admin/effacements").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.total").isEqualTo(0);
     }
@@ -113,7 +113,7 @@ class SecurityRulesBloc7Test {
 
         Signalement s = Signalement.signaler(patient, 10L, Signalement.Type.PRIX, null, "Prix faux", LocalDateTime.now());
         s.setId(9L);
-        when(signalements.deMonOfficine(any(), any(), any(), any())).thenReturn(Mono.just(new Page<>(List.of(s), 0, 20, 1)));
+        when(signalements.deMonOfficine(any(), any(), any())).thenReturn(Mono.just(new Page<>(List.of(s), 0, 20, 1)));
         en(preparateur).get().uri("/api/officine/signalements").exchange().expectStatus().isOk()
                 .expectBody()
                 .jsonPath("$.contenu[0].id").isEqualTo(9)

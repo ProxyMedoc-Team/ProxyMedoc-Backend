@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
@@ -39,9 +40,11 @@ public class OffreService implements OffresUseCase {
     private final MouvementStockRepositoryPort mouvements;
     private final PharmacieRepositoryPort pharmacies;
     private final GestionStock gestion;
+    private final AuditMetier audit;
 
     public OffreService(MedicamentRepositoryPort medicaments, StockRepositoryPort stocks,
-                        MouvementStockRepositoryPort mouvements, PharmacieRepositoryPort pharmacies, GestionStock gestion) {
+                        MouvementStockRepositoryPort mouvements, PharmacieRepositoryPort pharmacies, GestionStock gestion, AuditMetier audit) {
+        this.audit = audit;
         this.medicaments = medicaments;
         this.stocks = stocks;
         this.mouvements = mouvements;
@@ -66,6 +69,7 @@ public class OffreService implements OffresUseCase {
                             .filter(o -> parEtat.test(o.stock()))
                             .filter(o -> !Boolean.TRUE.equals(sousSeuil) || aReapprovisionner(o.stock()))
                             .filter(o -> texte.isEmpty() || correspond(o.medicament(), texte))
+                            .sorted(ordre(pagination.tri()))
                             .toList();
                     int debut = (int) Math.min(pagination.decalage(), filtrees.size());
                     int fin = Math.min(debut + pagination.taille(), filtrees.size());
@@ -104,7 +108,7 @@ public class OffreService implements OffresUseCase {
                                 ? Mono.just(new OffreDetaillee(med, saved))
                                 : gestion.appliquer(saved, med,
                                                 MouvementStock.Demande.de(TypeMouvement.ENTREE, initiale, "Stock initial"),
-                                                pharmacien.getId())
+                                                pharmacien)
                                         .map(a -> new OffreDetaillee(med, a.stock())));
                     });
         });
@@ -129,7 +133,9 @@ public class OffreService implements OffresUseCase {
     public Mono<OffreDetaillee> desactiver(Utilisateur pharmacien, Long medicamentId) {
         return offreDe(pharmacien, medicamentId, false).flatMap(o -> {
             o.stock().desactiver();
-            return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
+            return stocks.save(o.stock())
+                    .flatMap(s -> auditerActivation(pharmacien, s, "OFFRE_DESACTIVEE", "ACTIVE", "INACTIVE")
+                            .thenReturn(new OffreDetaillee(o.medicament(), s)));
         });
     }
 
@@ -138,8 +144,15 @@ public class OffreService implements OffresUseCase {
     public Mono<OffreDetaillee> reactiver(Utilisateur pharmacien, Long medicamentId) {
         return offreDe(pharmacien, medicamentId, true).flatMap(o -> {
             o.stock().reactiver();
-            return stocks.save(o.stock()).map(s -> new OffreDetaillee(o.medicament(), s));
+            return stocks.save(o.stock())
+                    .flatMap(s -> auditerActivation(pharmacien, s, "OFFRE_REACTIVEE", "INACTIVE", "ACTIVE")
+                            .thenReturn(new OffreDetaillee(o.medicament(), s)));
         });
+    }
+
+    /** AUD-01 : l'activation d'une offre change ce que les patients peuvent réserver. */
+    private Mono<Void> auditerActivation(Utilisateur pharmacien, Stock s, String action, String avant, String apres) {
+        return audit.enregistrer(pharmacien, "OFFICINE", s.getPharmacieId(), "OFFRE", s.getId(), action, avant, apres);
     }
 
     @Override
@@ -153,7 +166,7 @@ public class OffreService implements OffresUseCase {
             return Mono.error(e);
         }
         return offreDe(pharmacien, medicamentId, true)
-                .flatMap(o -> gestion.appliquer(o.stock(), o.medicament(), demande, pharmacien.getId())
+                .flatMap(o -> gestion.appliquer(o.stock(), o.medicament(), demande, pharmacien)
                         .map(a -> new ResultatMouvement(a.mouvement(), new OffreDetaillee(o.medicament(), a.stock()),
                                 a.alerte())));
     }
@@ -183,6 +196,22 @@ public class OffreService implements OffresUseCase {
     }
 
     // ------------------------------------------------------------------ outils
+
+    /** TEC-02 : ?tri=denomination (défaut), disponible ou prix ; égalités départagées par dénomination. */
+    static Comparator<OffreDetaillee> ordre(Tri tri) {
+        Comparator<OffreDetaillee> parNom = Comparator.comparing((OffreDetaillee o) -> Texte.normaliser(o.medicament().getDenomination()))
+                .thenComparing(o -> o.medicament().getId());
+        if (tri == null) {
+            return parNom;
+        }
+        Comparator<OffreDetaillee> principal = switch (tri.champ()) {
+            case "disponible" -> Comparator.comparingInt((OffreDetaillee o) -> o.stock().disponible());
+            case "prix" -> Comparator.comparing((OffreDetaillee o) -> o.stock().getPrixUnitaire(),
+                    Comparator.nullsLast(Comparator.<Integer>naturalOrder()));
+            default -> parNom;
+        };
+        return (tri.descendant() ? principal.reversed() : principal).thenComparing(parNom);
+    }
 
     /** Catalogue complet de l'officine (offres actives ou non), trié par dénomination. */
     private Mono<List<OffreDetaillee>> catalogue(Long pharmacieId) {

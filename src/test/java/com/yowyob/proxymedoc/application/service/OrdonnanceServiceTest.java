@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase.OrdonnanceDetaillee;
 import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
@@ -19,6 +20,7 @@ import com.yowyob.proxymedoc.application.port.out.PrescriptionRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockageFichiersPort;
 import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
 import com.yowyob.proxymedoc.domain.model.FichierEnvoye;
+import com.yowyob.proxymedoc.domain.model.EvenementAudit;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.StatutPharmacie;
 import com.yowyob.proxymedoc.domain.model.TypeFichier;
@@ -38,6 +40,7 @@ class OrdonnanceServiceTest {
     private StockageFichiersPort fichiers;
     private PrescriptionRepositoryPort transcriptions;
     private OrdonnanceService service;
+    private java.util.List<EvenementAudit> audits;
 
     @BeforeEach
     void setUp() {
@@ -47,8 +50,10 @@ class OrdonnanceServiceTest {
         EvenementsPort evenements = mock(EvenementsPort.class);
         when(evenements.publier(any())).thenReturn(Mono.empty());
         transcriptions = mock(PrescriptionRepositoryPort.class);
+        AuditMetierTestSupport.Capture audit = AuditMetierTestSupport.capturer();
+        audits = audit.evenements();
         service = new OrdonnanceService(ordonnances, pharmacies, mock(UtilisateurRepositoryPort.class), fichiers, evenements,
-                transcriptions);
+                transcriptions, transactionSansTransaction(), audit.audit());
         when(transcriptions.findByOrdonnancePapierId(anyLong())).thenReturn(Mono.empty());
         when(transcriptions.findByOrdonnancePapierIds(any())).thenReturn(Flux.empty());
 
@@ -61,6 +66,12 @@ class OrdonnanceServiceTest {
         });
     }
 
+    private static TransactionalOperator transactionSansTransaction() {
+        var transaction = mock(TransactionalOperator.class);
+        when(transaction.transactional(any(Mono.class))).thenAnswer(inv -> inv.getArgument(0));
+        return transaction;
+    }
+
     @Test
     void leDepotCalculeLEmpreinteEtUtiliseLesReglesDesOrdonnances() {
         when(ordonnances.existsByEmpreinte(any())).thenReturn(Mono.just(false));
@@ -70,6 +81,11 @@ class OrdonnanceServiceTest {
         assertThat(d.ordonnance().getEmpreinte()).isEqualTo(Empreinte.sha256(PDF));
         assertThat(d.ordonnance().estDoublonSuspect()).isFalse();
         verify(fichiers).stocker(any(), eq("ordonnances"), eq("fichiers"), eq(TypeFichier.ORDONNANCE));
+        assertThat(audits).singleElement().satisfies(audit -> {
+            assertThat(audit.action()).isEqualTo("ORDONNANCE_PAPIER_DEPOSEE");
+            assertThat(audit.nouveauStatut()).isEqualTo("EN_ATTENTE");
+            assertThat(audit.toString()).doesNotContain("o.pdf", Empreinte.sha256(PDF), "/uploads/ordonnances");
+        });
     }
 
     @Test

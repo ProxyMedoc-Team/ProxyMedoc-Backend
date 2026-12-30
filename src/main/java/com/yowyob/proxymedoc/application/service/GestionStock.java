@@ -9,6 +9,7 @@ import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.Medicament;
 import com.yowyob.proxymedoc.domain.model.MouvementStock;
 import com.yowyob.proxymedoc.domain.model.Stock;
+import com.yowyob.proxymedoc.domain.model.Utilisateur;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenements.StockAlerte;
 import com.yowyob.proxymedoc.domain.model.evenement.Evenements.StockRevenu;
 import reactor.core.publisher.Mono;
@@ -31,22 +32,33 @@ public class GestionStock {
     private final StockRepositoryPort stocks;
     private final MouvementStockRepositoryPort mouvements;
     private final EvenementsPort evenements;
+    private final AuditMetier audit;
 
-    public GestionStock(StockRepositoryPort stocks, MouvementStockRepositoryPort mouvements, EvenementsPort evenements) {
+    public GestionStock(StockRepositoryPort stocks, MouvementStockRepositoryPort mouvements,
+                        EvenementsPort evenements, AuditMetier audit) {
         this.stocks = stocks;
         this.mouvements = mouvements;
         this.evenements = evenements;
+        this.audit = audit;
     }
 
-    public Mono<Applique> appliquer(Stock stock, Medicament medicament, MouvementStock.Demande demande, Long auteurId) {
+    /**
+     * Applique un mouvement et l'audite (AUD-01) dans la transaction de l'appelant.
+     *
+     * @param auteur utilisateur à l'origine du mouvement ; {@code null} pour une écriture du système
+     *               (données de démonstration), auditée sous l'acteur système
+     */
+    public Mono<Applique> appliquer(Stock stock, Medicament medicament, MouvementStock.Demande demande, Utilisateur auteur) {
+        Long auteurId = auteur == null ? null : auteur.getId();
         return stocks.appliquerMouvement(stock.getId(), demande.delta(), demande.cible())
                 .switchIfEmpty(Mono.error(() -> new TransitionInterditeException(
                         "Mouvement refusé : le stock physique ne peut pas descendre sous le stock réservé ("
                                 + stock.bloque() + ") ni sous zéro")))
                 .flatMap(etat -> mouvements.save(MouvementStock.applique(stock, demande, etat.physiqueAvant(),
                                 etat.physiqueApres(), auteurId))
-                        .flatMap(m -> stocks.findById(stock.getId())
-                                .flatMap(relu -> {
+                        .flatMap(m -> audit.enregistrer(auteur, "OFFICINE", stock.getPharmacieId(), "MOUVEMENT_STOCK",
+                                        m.getId(), "STOCK_MOUVEMENT_APPLIQUE", null, m.getType().name())
+                                .then(stocks.findById(stock.getId()).flatMap(relu -> {
                                     String alerte = alerte(relu, etat);
                                     Mono<Void> seuil = alerte == null ? Mono.empty()
                                             : evenements.publier(new StockAlerte(relu.getPharmacieId(), relu.getId(),
@@ -55,7 +67,7 @@ public class GestionStock {
                                             : evenements.publier(new StockRevenu(relu.getPharmacieId(), relu.getId(),
                                                     relu.getMedicamentId()));
                                     return seuil.then(retour).thenReturn(new Applique(m, relu, alerte));
-                                })));
+                                }))));
     }
 
     /** Une seule alerte par franchissement ; rien pour une offre désactivée. */

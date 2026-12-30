@@ -61,13 +61,15 @@ public class ConformiteService implements ConformiteUseCase {
     private final MessagesReservationUseCase messages;
     private final AlertesUseCase alertes;
     private final NotificationsUseCase notifications;
+    private final AuditMetier audit;
 
     public ConformiteService(UtilisateurRepositoryPort utilisateurs, DemandeEffacementRepositoryPort demandes,
                              SignalementRepositoryPort signalements, AnonymisationPort anonymisation, RecusPort recus,
                              EvenementsPort evenements, PrescriptionsUseCase prescriptions,
                              OrdonnancesUseCase ordonnancesPapier, ReservationsUseCase reservations,
                              MessagesReservationUseCase messages, AlertesUseCase alertes,
-                             NotificationsUseCase notifications) {
+                             NotificationsUseCase notifications, AuditMetier audit) {
+        this.audit = audit;
         this.utilisateurs = utilisateurs;
         this.demandes = demandes;
         this.signalements = signalements;
@@ -100,7 +102,7 @@ public class ConformiteService implements ConformiteUseCase {
 
     private Mono<List<PrescriptionDetaillee>> toutesLesOrdonnances(Utilisateur patient) {
         return Flux.range(0, PAGES_MAX)
-                .concatMap(n -> prescriptions.lister(patient, null, null, n, TAILLE_PAGE))
+                .concatMap(n -> prescriptions.lister(patient, null, null, Pagination.de(n, TAILLE_PAGE)))
                 .takeUntil(page -> (long) (page.page() + 1) * page.taille() >= page.total())
                 .concatMapIterable(Page::contenu)
                 .collectList();
@@ -141,9 +143,9 @@ public class ConformiteService implements ConformiteUseCase {
     }
 
     @Override
-    public Mono<Page<DemandeEffacement>> effacements(Utilisateur admin, String statut, Integer page, Integer taille) {
+    public Mono<Page<DemandeEffacement>> effacements(Utilisateur admin, String statut, Pagination pagination) {
         return ControleAcces.exigerAdmin(admin, "lister les demandes d'effacement")
-                .flatMap(a -> demandes.page(statut(statut), Pagination.de(page, taille)));
+                .flatMap(a -> demandes.page(statut(statut), pagination));
     }
 
     @Override
@@ -156,8 +158,13 @@ public class ConformiteService implements ConformiteUseCase {
                             .switchIfEmpty(Mono.error(new IntrouvableException("Demande d'effacement introuvable")))
                             .flatMap(d -> {
                                 LocalDateTime maintenant = LocalDateTime.now();
+                                String avant = d.getStatut().name();
                                 d.decider(a, accepter, motif, maintenant);
-                                return demandes.save(d).flatMap(saved -> accepter
+                                return demandes.save(d)
+                                        .flatMap(saved -> audit.enregistrer(a, "DEMANDE_EFFACEMENT", saved.getId(),
+                                                        "EFFACEMENT_DECIDE", avant, saved.getStatut().name())
+                                                .thenReturn(saved))
+                                        .flatMap(saved -> accepter
                                         ? anonymiser(saved.getPatientId(), maintenant).thenReturn(saved)
                                         : evenements.publier(new EffacementRefuse(saved.getId(), saved.getPatientId()))
                                                 .thenReturn(saved));

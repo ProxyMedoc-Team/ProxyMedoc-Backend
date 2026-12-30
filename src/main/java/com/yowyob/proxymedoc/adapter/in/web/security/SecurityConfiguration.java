@@ -4,7 +4,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
+import com.yowyob.proxymedoc.application.service.AuditMetier;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.http.HttpMethod;
@@ -43,7 +45,8 @@ public class SecurityConfiguration {
     private static final String MEDECIN = "MEDECIN";
 
     @Bean
-    SecurityWebFilterChain securite(ServerHttpSecurity http, ReactiveJwtDecoder decodeur, ConvertisseurJetons convertisseur) {
+    SecurityWebFilterChain securite(ServerHttpSecurity http, ReactiveJwtDecoder decodeur, ConvertisseurJetons convertisseur,
+                                    ObjectProvider<AuditMetier> audit) {
         return http
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .httpBasic(ServerHttpSecurity.HttpBasicSpec::disable)
@@ -54,7 +57,7 @@ public class SecurityConfiguration {
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((ex, err) -> erreur(ex, HttpStatus.UNAUTHORIZED, "Authentification requise"))
                         // IDN-07 : les refus sur le rôle (règles ci-dessous) sont journalisés eux aussi.
-                        .accessDeniedHandler((ex, err) -> JournalAcces.refus(ex, "403-role", "rôle insuffisant pour cette route")
+                        .accessDeniedHandler((ex, err) -> JournalAcces.refus(ex, "403-role", audit.getIfAvailable())
                                 .then(erreur(ex, HttpStatus.FORBIDDEN, "Accès refusé"))))
                 .authorizeExchange(a -> a
                         .pathMatchers(HttpMethod.OPTIONS, "/**").permitAll()
@@ -70,6 +73,8 @@ public class SecurityConfiguration {
                         // --- Fichiers ---
                         // Ordonnances (données médicales) : jamais servies en statique, seulement via
                         // GET /api/ordonnances/{id}/fichier qui vérifie le patient / la pharmacie.
+                        // TEC-03 : le jeton signé et de courte durée tient lieu d'autorisation.
+                        .pathMatchers(HttpMethod.GET, "/api/fichiers/telecharger").permitAll()
                         .pathMatchers("/uploads/ordonnances/**").denyAll()
                         // Pièces des habilitations (IDN-04) : jamais en accès direct, seulement via
                         // /api/admin/habilitations/{id}/pieces/{n}.
@@ -151,7 +156,9 @@ public class SecurityConfiguration {
         CorsConfiguration config = new CorsConfiguration();
         config.setAllowedOrigins(origines);
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type"));
+        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Correlation-Id", "Idempotency-Key",
+                "X-Client-Application"));
+        config.setExposedHeaders(List.of("X-Correlation-Id", "Idempotent-Replayed", "Retry-After"));
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;

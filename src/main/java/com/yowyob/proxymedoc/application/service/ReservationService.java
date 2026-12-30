@@ -40,11 +40,12 @@ public class ReservationService implements ReservationsUseCase {
     private final UtilisateurRepositoryPort utilisateurs;
     private final EvenementsPort evenements;
     private final TransactionalOperator transaction;
+    private final AuditMetier audit;
 
     public ReservationService(ReservationRepositoryPort reservations, MedicamentRepositoryPort medicaments,
                               PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks,
                               UtilisateurRepositoryPort utilisateurs, EvenementsPort evenements,
-                              TransactionalOperator transaction) {
+                              TransactionalOperator transaction, AuditMetier audit) {
         this.reservations = reservations;
         this.medicaments = medicaments;
         this.pharmacies = pharmacies;
@@ -52,6 +53,7 @@ public class ReservationService implements ReservationsUseCase {
         this.utilisateurs = utilisateurs;
         this.evenements = evenements;
         this.transaction = transaction;
+        this.audit = audit;
     }
 
     @Override
@@ -79,7 +81,10 @@ public class ReservationService implements ReservationsUseCase {
                             return stocks.bloquer(medicamentId, pharmacieId, reservation.getQuantite())
                                     .flatMap(bloque -> bloque
                                             ? reservations.save(reservation)
-                                                    .flatMap(saved -> evenements.publier(changement(saved))
+                                                    .flatMap(saved -> audit.enregistrer(patient, "OFFICINE", pharmacieId,
+                                                                    "RESERVATION", saved.getId(), "RESERVATION_CREEE",
+                                                                    null, saved.getStatut().name())
+                                                            .then(evenements.publier(changement(saved)))
                                                             .thenReturn(new ReservationDetaillee(saved,
                                                                     t.getT1().getDenomination(), t.getT2().getNom(),
                                                                     patient.nomAffiche())))
@@ -115,6 +120,9 @@ public class ReservationService implements ReservationsUseCase {
                     r.changerStatut(user, statut, motif);
                     return reservations.save(r)
                             .flatMap(saved -> majStock(saved, ancien)
+                                    .then(audit.enregistrer(user, "OFFICINE", saved.getPharmacieId(),
+                                            "RESERVATION", saved.getId(), "RESERVATION_STATUT_MODIFIE",
+                                            ancien.name(), saved.getStatut().name()))
                                     .then(evenements.publier(changement(saved)))
                                     .thenReturn(saved));
                 })
@@ -163,14 +171,20 @@ public class ReservationService implements ReservationsUseCase {
         LocalDate aujourdHui = LocalDate.now();
         return reservations.findByStatutInAndDateExpirationBefore(Reservation.ACTIVES, aujourdHui)
                 .filter(r -> r.expirerSiDepassee(aujourdHui))
-                .concatMap(r -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r))
+                .concatMap(r -> {
+                    StatutReservation ancien = r.getStatut();
+                    return stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r))
                         .then(reservations.save(r))
-                        .flatMap(saved -> evenements.publier(changement(saved)).thenReturn(saved))
+                        .flatMap(saved -> audit.enregistrerSysteme("OFFICINE", saved.getPharmacieId(),
+                                        "RESERVATION", saved.getId(), "RESERVATION_EXPIREE", ancien.name(),
+                                        saved.getStatut().name())
+                                .then(evenements.publier(changement(saved))).thenReturn(saved))
                         .as(transaction::transactional)
                         .onErrorResume(e -> {
                             LOGGER.warn("Expiration de la réservation n°{} reportée : {}", r.getId(), e.getMessage());
                             return Mono.empty();
-                        }))
+                        });
+                })
                 .count();
     }
 

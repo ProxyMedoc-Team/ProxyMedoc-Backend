@@ -35,6 +35,8 @@ import com.yowyob.proxymedoc.application.port.in.RechercheOffresUseCase;
 import com.yowyob.proxymedoc.application.port.in.ReservationsUseCase;
 import com.yowyob.proxymedoc.application.port.in.StatistiquesUseCase;
 import com.yowyob.proxymedoc.domain.exception.ConflitVersionException;
+import com.yowyob.proxymedoc.domain.exception.IntrouvableException;
+import com.yowyob.proxymedoc.domain.exception.RessourceMasqueeException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 import com.yowyob.proxymedoc.domain.model.EtatPrescription;
 import com.yowyob.proxymedoc.domain.model.Fixtures;
@@ -155,6 +157,25 @@ class SecurityRulesTest {
         en(medecin).post().uri("/api/prescriptions/" + id + "/emettre").contentType(MediaType.APPLICATION_JSON)
                 .bodyValue("{\"version\":2}").exchange().expectStatus().isEqualTo(409)
                 .expectBody().jsonPath("$.code").isEqualTo("TRANSITION_INTERDITE");
+    }
+
+    @Test
+    void unObjetAbsentEtUnObjetTiersOntLaMemeReponse404() {
+        java.util.UUID tiers = java.util.UUID.randomUUID();
+        java.util.UUID absent = java.util.UUID.randomUUID();
+        when(prescriptions.obtenir(eq(tiers), any()))
+                .thenReturn(Mono.error(new RessourceMasqueeException("Ordonnance introuvable", "consulter")));
+        when(prescriptions.obtenir(eq(absent), any()))
+                .thenReturn(Mono.error(new IntrouvableException("Ordonnance introuvable")));
+
+        en(patient).get().uri("/api/prescriptions/" + tiers).exchange()
+                .expectStatus().isNotFound()
+                .expectBody().jsonPath("$.code").isEqualTo("INTROUVABLE")
+                .jsonPath("$.message").isEqualTo("Ordonnance introuvable");
+        en(patient).get().uri("/api/prescriptions/" + absent).exchange()
+                .expectStatus().isNotFound()
+                .expectBody().jsonPath("$.code").isEqualTo("INTROUVABLE")
+                .jsonPath("$.message").isEqualTo("Ordonnance introuvable");
     }
 
     @Test

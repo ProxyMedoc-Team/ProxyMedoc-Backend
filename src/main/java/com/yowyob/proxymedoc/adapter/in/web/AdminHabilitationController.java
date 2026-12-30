@@ -1,5 +1,7 @@
 package com.yowyob.proxymedoc.adapter.in.web;
 
+import static com.yowyob.proxymedoc.adapter.in.web.Listes.TRI_DATE;
+import com.yowyob.proxymedoc.domain.model.Tri;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.Map;
@@ -46,9 +48,10 @@ public class AdminHabilitationController {
     @GetMapping
     public Mono<Map<String, Object>> lister(@RequestParam(required = false) String statut,
                                             @RequestParam(required = false) Integer page,
-                                            @RequestParam(required = false) Integer taille) {
+                                            @RequestParam(required = false) Integer taille,
+                                            @RequestParam(required = false) String tri) {
         StatutHabilitation s = statut(statut);
-        return habilitations.parStatut(s, Pagination.de(page, taille)).map(p -> Payloads.page(p, Payloads::habilitation));
+        return habilitations.parStatut(s, Pagination.de(page, taille, Tri.lire(tri, TRI_DATE, null))).map(p -> Payloads.page(p, Payloads::habilitation));
     }
 
     /** {"dateExpiration": "AAAA-MM-JJ"} (obligatoire, dans le futur). */

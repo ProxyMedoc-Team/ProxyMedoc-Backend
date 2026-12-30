@@ -13,17 +13,23 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.reactive.TransactionalOperator;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.yowyob.proxymedoc.application.context.CorrelationId;
 import com.yowyob.proxymedoc.application.port.out.MedicamentRepositoryPort;
+import com.yowyob.proxymedoc.application.port.out.JournalAuditPort;
 import com.yowyob.proxymedoc.application.port.out.OrdonnanceRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.PharmacieRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.ReservationRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.StockRepositoryPort;
 import com.yowyob.proxymedoc.application.port.out.UtilisateurRepositoryPort;
 import com.yowyob.proxymedoc.domain.model.Medicament;
+import com.yowyob.proxymedoc.domain.model.EvenementAudit;
+import com.yowyob.proxymedoc.domain.model.EvenementAuditEnregistre;
 import com.yowyob.proxymedoc.domain.model.Ordonnance;
 import com.yowyob.proxymedoc.domain.model.Pharmacie;
 import com.yowyob.proxymedoc.domain.model.Reservation;
@@ -70,6 +76,11 @@ class PersistancePostgresTest {
     @Autowired private ReservationRepositoryPort reservations;
     @Autowired private OrdonnanceRepositoryPort ordonnances;
     @Autowired private com.yowyob.proxymedoc.application.port.out.MembreOfficineRepositoryPort membres;
+    @Autowired private JournalAuditPort journalAudit;
+    @Autowired private DatabaseClient db;
+    @Autowired private TransactionalOperator transactions;
+    @Autowired private com.yowyob.proxymedoc.application.port.out.JournalAuditLecturePort lectureAudit;
+    @Autowired private com.yowyob.proxymedoc.application.port.out.IdempotencePort idempotence;
 
     private Pharmacie officine;
     private Utilisateur client;
@@ -265,5 +276,231 @@ class PersistancePostgresTest {
         assertThat(relu.getRole()).isEqualTo(com.yowyob.proxymedoc.domain.model.Role.PATIENT);
         assertThat(relu.getPharmacieId()).isNull();
         assertThat(relu.getContexteActif()).isEqualTo("OFFICINE:" + officine.getId());
+    }
+
+    @Test
+    void leJournalPersisteUneListeBlancheEtUneEmpreinteVerifiable() {
+        UUID id = UUID.randomUUID();
+        String correlation = UUID.randomUUID().toString();
+        EvenementAuditEnregistre ajoute = journalAudit.enregistrer(evenement(id, null))
+                .contextWrite(context -> context.put(CorrelationId.CONTEXT_KEY, correlation))
+                .block();
+
+        assertThat(ajoute.evenement().correlationId()).isEqualTo(correlation);
+        assertThat(ajoute.empreintePrecedente()).hasSize(64);
+        assertThat(ajoute.empreinte()).isEqualTo(
+                com.yowyob.proxymedoc.domain.model.EmpreinteAudit.calculer(
+                        ajoute.evenement(), ajoute.empreintePrecedente()));
+
+        String colonnes = db.sql("""
+                SELECT string_agg(column_name, ',' ORDER BY ordinal_position) AS colonnes
+                  FROM information_schema.columns
+                 WHERE table_schema = current_schema() AND table_name = 'journal_audit'
+                """)
+                .map((row, metadata) -> row.get("colonnes", String.class))
+                .one().block();
+        assertThat(colonnes).isEqualTo("id,rang,acteur_id,role,contexte_type,contexte_id,objet_type,objet_id,action,"
+                + "ancien_statut,nouveau_statut,date_utc,correlation_id,ip,application,empreinte_precedente,empreinte");
+
+        String persiste = db.sql("SELECT empreinte FROM journal_audit WHERE id = :id")
+                .bind("id", id)
+                .map((row, metadata) -> row.get("empreinte", String.class))
+                .one().block();
+        assertThat(persiste).isEqualTo(ajoute.empreinte());
+    }
+
+    @Test
+    void auditEtModificationMetierSontAnnulesAvecLaTransactionAppelante() {
+        UUID id = UUID.randomUUID();
+        String avant = lireTeteAudit();
+        String nomAvant = lireNomPharmacie();
+        EvenementAudit audit = new EvenementAudit(id, client.getId().toString(), "PATIENT", null, null,
+                "PHARMACIE", officine.getId().toString(), "PHARMACIE_MODIFIEE", null, null,
+                java.time.Instant.now(), UUID.randomUUID().toString());
+        Mono<Void> actionAnnulee = db.sql("UPDATE pharmacie SET nom = :nom WHERE id = :id")
+                .bind("nom", nomAvant + "-rollback")
+                .bind("id", officine.getId())
+                .then()
+                .then(journalAudit.enregistrer(audit).then())
+                .then(Mono.error(new IllegalStateException("rollback de test")));
+
+        transactions.transactional(actionAnnulee)
+                .onErrorResume(IllegalStateException.class, erreur -> Mono.empty())
+                .block();
+
+        assertThat(compteAudit(id)).isZero();
+        assertThat(lireTeteAudit()).isEqualTo(avant);
+        assertThat(lireNomPharmacie()).isEqualTo(nomAvant);
+    }
+
+    @Test
+    void uneErreurDuJournalAnnuleLaModificationMetier() {
+        UUID id = UUID.randomUUID();
+        String avant = lireTeteAudit();
+        String nomAvant = lireNomPharmacie();
+        EvenementAudit audit = new EvenementAudit(id, client.getId().toString(), "PATIENT", null, null,
+                "PHARMACIE", officine.getId().toString(), "PHARMACIE_MODIFIEE", null, null,
+                java.time.Instant.now(), UUID.randomUUID().toString());
+        Mono<Void> actionRefusee = db.sql("UPDATE pharmacie SET nom = :nom WHERE id = :id")
+                .bind("nom", nomAvant + "-audit-failure")
+                .bind("id", officine.getId())
+                .then()
+                .then(db.sql("DELETE FROM journal_audit_chaine WHERE singleton = TRUE").then())
+                .then(journalAudit.enregistrer(audit).then());
+
+        transactions.transactional(actionRefusee)
+                .onErrorResume(erreur -> {
+                    assertThat(erreur).isInstanceOf(IllegalStateException.class)
+                            .hasMessageContaining("tête de la chaîne d'audit est absente");
+                    return Mono.empty();
+                })
+                .block();
+
+        assertThat(compteAudit(id)).isZero();
+        assertThat(lireTeteAudit()).isEqualTo(avant);
+        assertThat(lireNomPharmacie()).isEqualTo(nomAvant);
+    }
+
+    @Test
+    void leJournalRefuseLaSuppressionSql() {
+        UUID id = UUID.randomUUID();
+        journalAudit.enregistrer(evenement(id, UUID.randomUUID().toString())).block();
+
+        assertThatThrownBy(() -> db.sql("DELETE FROM journal_audit WHERE id = :id")
+                .bind("id", id).then().block()).isInstanceOf(RuntimeException.class);
+        assertThat(compteAudit(id)).isEqualTo(1);
+    }
+
+    // ------------------------------------------------------------------ bloc 6 : AUD-01 à AUD-04
+
+    @Test
+    void laDateEtLeContexteRelusRedonnentLEmpreinteEnregistree() {
+        UUID id = UUID.randomUUID();
+        // Nanosecondes non nulles : PostgreSQL n'en garde que les microsecondes.
+        java.time.Instant date = java.time.Instant.parse("2026-12-30T10:15:30.123456789Z");
+        EvenementAudit evenement = new EvenementAudit(id, "42", "PHARMACIE", "OFFICINE", officine.getId().toString(),
+                "RESERVATION", "7", "RESERVATION_STATUT_MODIFIE", "EN_ATTENTE", "VALIDEE", date, null);
+        EvenementAuditEnregistre ajoute = journalAudit.enregistrer(evenement)
+                .contextWrite(c -> c.put(com.yowyob.proxymedoc.application.context.ContexteRequete.IP_KEY, "203.0.113.7")
+                        .put(com.yowyob.proxymedoc.application.context.ContexteRequete.APPLICATION_KEY, "proxymedoc-web"))
+                .block();
+
+        var relue = lectureAudit.chaine().filter(e -> e.evenement().id().equals(id)).blockFirst();
+        assertThat(relue.evenement().dateUtc()).isEqualTo(java.time.Instant.parse("2026-12-30T10:15:30.123456Z"));
+        assertThat(relue.evenement().ip()).isEqualTo("203.0.113.7");
+        assertThat(relue.evenement().application()).isEqualTo("proxymedoc-web");
+        assertThat(relue.empreinte()).isEqualTo(ajoute.empreinte());
+        assertThat(com.yowyob.proxymedoc.domain.model.EmpreinteAudit.calculer(relue.evenement(), relue.empreintePrecedente()))
+                .isEqualTo(relue.empreinte());
+    }
+
+    @Test
+    void laChaineEntiereSeVerifieEtUneAlterationEstDetectee() {
+        journalAudit.enregistrer(evenement(UUID.randomUUID(), null)).block();
+        UUID cible = UUID.randomUUID();
+        journalAudit.enregistrer(evenement(cible, null)).block();
+        journalAudit.enregistrer(evenement(UUID.randomUUID(), null)).block();
+
+        var saine = lectureAudit.chaine()
+                .reduce(com.yowyob.proxymedoc.domain.model.VerificationAudit.depart(),
+                        com.yowyob.proxymedoc.domain.model.VerificationAudit::suivante)
+                .zipWith(lectureAudit.tete(), com.yowyob.proxymedoc.domain.model.VerificationAudit::avecTete)
+                .block();
+        assertThat(saine.valide()).isTrue();
+        assertThat(saine.lignesVerifiees()).isGreaterThanOrEqualTo(3);
+
+        // Altération faite en contournant la protection (propriétaire de la table), puis annulée.
+        var alteree = new java.util.concurrent.atomic.AtomicReference<com.yowyob.proxymedoc.domain.model.VerificationAudit>();
+        transactions.transactional(db.sql("ALTER TABLE journal_audit DISABLE TRIGGER journal_audit_sans_update_delete").then()
+                        .then(db.sql("UPDATE journal_audit SET nouveau_statut = 'ANNULEE' WHERE id = :id").bind("id", cible).then())
+                        .then(lectureAudit.chaine()
+                                .reduce(com.yowyob.proxymedoc.domain.model.VerificationAudit.depart(),
+                                        com.yowyob.proxymedoc.domain.model.VerificationAudit::suivante))
+                        .doOnNext(alteree::set)
+                        .then(Mono.error(new IllegalStateException("annulation"))))
+                .onErrorResume(IllegalStateException.class, e -> Mono.empty())
+                .block();
+        assertThat(alteree.get().valide()).isFalse();
+        assertThat(alteree.get().premiereRupture().raison()).isEqualTo("EMPREINTE_INVALIDE");
+    }
+
+    @Test
+    void laRechercheFiltreParActeurObjetEtOfficine() {
+        UUID objet = UUID.randomUUID();
+        String officineId = officine.getId().toString();
+        journalAudit.enregistrer(new EvenementAudit(UUID.randomUUID(), "9001", "PATIENT", "OFFICINE", officineId,
+                "PRESCRIPTION", objet.toString(), "PRESCRIPTION_PARTAGEE", "NON_PARTAGEE", "PARTAGEE",
+                java.time.Instant.now(), null)).block();
+        journalAudit.enregistrer(new EvenementAudit(UUID.randomUUID(), "9002", "PATIENT", null, null,
+                "PRESCRIPTION", objet.toString(), "PRESCRIPTION_PARTAGE_REVOQUE", "PARTAGEE", "NON_PARTAGEE",
+                java.time.Instant.now(), null)).block();
+
+        var parActeur = lectureAudit.rechercher(new com.yowyob.proxymedoc.domain.model.FiltreAudit("9001", null, null,
+                null, null, null, null), com.yowyob.proxymedoc.domain.model.Pagination.de(0, 10)).block();
+        assertThat(parActeur.total()).isEqualTo(1);
+        assertThat(parActeur.contenu().getFirst().evenement().action()).isEqualTo("PRESCRIPTION_PARTAGEE");
+
+        var parObjet = lectureAudit.rechercher(new com.yowyob.proxymedoc.domain.model.FiltreAudit(null, "PRESCRIPTION",
+                objet.toString(), null, null, null, null), com.yowyob.proxymedoc.domain.model.Pagination.de(0, 10)).block();
+        assertThat(parObjet.total()).isEqualTo(2);
+        // Les plus récents d'abord, sauf ?tri=date.
+        assertThat(parObjet.contenu().getFirst().evenement().acteurId()).isEqualTo("9002");
+        var anciens = lectureAudit.rechercher(new com.yowyob.proxymedoc.domain.model.FiltreAudit(null, "PRESCRIPTION",
+                objet.toString(), null, null, null, null), com.yowyob.proxymedoc.domain.model.Pagination.de(0, 10,
+                com.yowyob.proxymedoc.domain.model.Tri.croissant("date"))).block();
+        assertThat(anciens.contenu().getFirst().evenement().acteurId()).isEqualTo("9001");
+
+        var deLOfficine = lectureAudit.rechercher(new com.yowyob.proxymedoc.domain.model.FiltreAudit(null, "PRESCRIPTION",
+                objet.toString(), "OFFICINE", officineId, null, null), com.yowyob.proxymedoc.domain.model.Pagination.de(0, 10)).block();
+        assertThat(deLOfficine.total()).isEqualTo(1);
+    }
+
+    @Test
+    void uneCleIdempotenceSeReserveUneFoisPuisRejoueLaReponse() {
+        long utilisateur = 777L;
+        String cle = "cle-" + UUID.randomUUID();
+        assertThat(idempotence.reserver(utilisateur, cle, "POST", "/api/reservations").block()).isTrue();
+        assertThat(idempotence.reserver(utilisateur, cle, "POST", "/api/reservations").block()).isFalse();
+        assertThat(idempotence.lire(utilisateur, cle).block().enCours()).isTrue();
+
+        byte[] corps = "{\"id\":5}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        idempotence.terminer(utilisateur, cle, 201, "application/json", corps).block();
+        var memorisee = idempotence.lire(utilisateur, cle).block();
+        assertThat(memorisee.enCours()).isFalse();
+        assertThat(memorisee.codeHttp()).isEqualTo(201);
+        assertThat(memorisee.corps()).isEqualTo(corps);
+
+        // Une autre personne peut employer la même clé sans collision.
+        assertThat(idempotence.reserver(utilisateur + 1, cle, "POST", "/api/reservations").block()).isTrue();
+
+        java.time.Instant demain = java.time.Instant.now().plus(java.time.Duration.ofDays(1));
+        assertThat(idempotence.purger(demain, demain).block()).isGreaterThanOrEqualTo(2);
+        assertThat(idempotence.lire(utilisateur, cle).block()).isNull();
+    }
+
+    private static EvenementAudit evenement(UUID id, String correlationId) {
+        return new EvenementAudit(id, "123", "PATIENT", "OFFICINE",
+                UUID.randomUUID().toString(), "RESERVATION", UUID.randomUUID().toString(),
+                "RESERVATION_CREEE", null, "OUVERTE", java.time.Instant.now(), correlationId);
+    }
+
+    private long compteAudit(UUID id) {
+        return db.sql("SELECT count(*) AS nombre FROM journal_audit WHERE id = :id")
+                .bind("id", id)
+                .map((row, metadata) -> row.get("nombre", Long.class))
+                .one().block();
+    }
+
+    private String lireTeteAudit() {
+        return db.sql("SELECT derniere_empreinte FROM journal_audit_chaine WHERE singleton = TRUE")
+                .map((row, metadata) -> row.get("derniere_empreinte", String.class))
+                .one().block();
+    }
+
+    private String lireNomPharmacie() {
+        return db.sql("SELECT nom FROM pharmacie WHERE id = :id")
+                .bind("id", officine.getId())
+                .map((row, metadata) -> row.get("nom", String.class))
+                .one().block();
     }
 }

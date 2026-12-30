@@ -9,7 +9,9 @@ import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.OptimisticLockingFailureException;
+import com.yowyob.proxymedoc.application.service.AuditMetier;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -40,6 +42,13 @@ import reactor.core.publisher.Mono;
 public class ApiExceptionHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(ApiExceptionHandler.class);
+
+    /** AUD-05 : absent dans un contexte de test sans base, le refus est alors seulement journalisé. */
+    private final ObjectProvider<AuditMetier> audit;
+
+    public ApiExceptionHandler(ObjectProvider<AuditMetier> audit) {
+        this.audit = audit;
+    }
 
     /**
      * Le champ {@code code} est stable et lisible par le client : il distingue par exemple un
@@ -118,17 +127,17 @@ public class ApiExceptionHandler {
         return reponse(HttpStatus.FORBIDDEN, "EMAIL_NON_VERIFIE", e.getMessage(), null);
     }
 
-    /** IDN-07 : refus journalisé (acteur, route, raison). */
+    /** IDN-07 : refus journalisé sans message libre. */
     @ExceptionHandler(AccesRefuseException.class)
     public Mono<ResponseEntity<Map<String, Object>>> acces(AccesRefuseException e, ServerWebExchange exchange) {
-        return JournalAcces.refus(exchange, "403", e.getMessage())
+        return JournalAcces.refus(exchange, "403", audit.getIfAvailable())
                 .then(reponse(HttpStatus.FORBIDDEN, "ACCES_REFUSE", e.getMessage(), null));
     }
 
     /** IDN-07 : objet d'un tiers, répondu comme absent (404) mais journalisé comme un refus. */
     @ExceptionHandler(RessourceMasqueeException.class)
     public Mono<ResponseEntity<Map<String, Object>>> masquee(RessourceMasqueeException e, ServerWebExchange exchange) {
-        return JournalAcces.refus(exchange, "404-tiers", e.action() + " : " + e.getMessage())
+        return JournalAcces.refus(exchange, "404-tiers", audit.getIfAvailable())
                 .then(reponse(HttpStatus.NOT_FOUND, "INTROUVABLE", e.getMessage(), null));
     }
 

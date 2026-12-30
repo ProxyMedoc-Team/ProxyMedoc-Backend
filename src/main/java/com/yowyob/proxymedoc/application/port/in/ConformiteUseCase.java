@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.port.in;
 
+import com.yowyob.proxymedoc.domain.model.Pagination;
 import java.util.List;
 import java.util.Map;
 import com.yowyob.proxymedoc.application.port.in.OrdonnancesUseCase.OrdonnanceDetaillee;
@@ -36,7 +37,7 @@ public interface ConformiteUseCase {
     Mono<List<DemandeEffacement>> mesEffacements(Utilisateur patient);
 
     /** Admin : statut null = toutes ; les plus anciennes d'abord. */
-    Mono<Page<DemandeEffacement>> effacements(Utilisateur admin, String statut, Integer page, Integer taille);
+    Mono<Page<DemandeEffacement>> effacements(Utilisateur admin, String statut, Pagination pagination);
 
     /**
      * Admin : décision motivée. Acceptée, le compte est anonymisé dans la même transaction ; ce qui

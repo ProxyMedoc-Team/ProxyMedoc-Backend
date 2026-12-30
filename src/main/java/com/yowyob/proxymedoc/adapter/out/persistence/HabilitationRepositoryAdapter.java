@@ -57,8 +57,8 @@ class HabilitationRepositoryAdapter implements HabilitationRepositoryPort {
     public Mono<Page<Habilitation>> parStatut(StatutHabilitation statut, LocalDate jour, Pagination p) {
         Mono<Long> total = statut == null ? repository.count() : repository.compterParStatut(statut.name(), jour);
         Mono<List<Habilitation>> contenu = (statut == null
-                ? repository.page(p.taille(), p.decalage())
-                : repository.pageParStatut(statut.name(), jour, p.taille(), p.decalage()))
+                ? (p.inverse(true) ? repository.pageInverse(p.taille(), p.decalage()) : repository.page(p.taille(), p.decalage()))
+                : (p.inverse(false) ? repository.pageParStatutInverse(statut.name(), jour, p.taille(), p.decalage()) : repository.pageParStatut(statut.name(), jour, p.taille(), p.decalage())))
                 .cast(Habilitation.class)
                 .collectList();
         return Mono.zip(contenu, total).map(t -> new Page<>(t.getT1(), p.page(), p.taille(), t.getT2()));

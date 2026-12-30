@@ -54,7 +54,8 @@ class HabilitationServiceTest {
         evenements = mock(EvenementsPort.class);
         when(evenements.publier(any())).thenReturn(Mono.empty());
         UtilisateurRepositoryPort utilisateurs = mock(UtilisateurRepositoryPort.class);
-        service = new HabilitationService(habilitations, utilisateurs, fichiers, evenements);
+        service = new HabilitationService(habilitations, utilisateurs, fichiers, evenements,
+                AuditMetierTestSupport.succes());
         when(habilitations.enCours(anyLong(), any())).thenReturn(Mono.empty());
         when(habilitations.save(any())).thenAnswer(inv -> {
             Habilitation h = inv.getArgument(0);

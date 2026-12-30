@@ -42,9 +42,11 @@ public class PersonnelService implements PersonnelUseCase {
     private final UtilisateurRepositoryPort utilisateurs;
     private final PharmacieRepositoryPort pharmacies;
     private final EvenementsPort evenements;
+    private final AuditMetier audit;
 
     public PersonnelService(MembreOfficineRepositoryPort membres, UtilisateurRepositoryPort utilisateurs,
-                            PharmacieRepositoryPort pharmacies, EvenementsPort evenements) {
+                            PharmacieRepositoryPort pharmacies, EvenementsPort evenements, AuditMetier audit) {
+        this.audit = audit;
         this.membres = membres;
         this.utilisateurs = utilisateurs;
         this.pharmacies = pharmacies;
@@ -129,6 +131,8 @@ public class PersonnelService implements PersonnelUseCase {
                             StatutMembre nouveau = m.statutApresRetrait();
                             return membres.changerStatut(m.getId(), m.getStatut(), nouveau, null, titulaire.getId(), LocalDateTime.now())
                                     .flatMap(ok -> ok ? Mono.just(m) : Mono.<MembreOfficine>error(dejaTraitee()))
+                                    .flatMap(x -> audit.enregistrer(titulaire, "OFFICINE", pharmacieId, "MEMBRE_OFFICINE",
+                                            m.getId(), "PERSONNEL_RETIRE", m.getStatut().name(), nouveau.name()).thenReturn(x))
                                     .flatMap(x -> nouveau == StatutMembre.RETIRE
                                             ? pharmacies.findById(pharmacieId).map(Pharmacie::getNom).defaultIfEmpty("l'officine")
                                                     .flatMap(nom -> evenements.publier(new PersonnelRetire(m.getUtilisateurId(),

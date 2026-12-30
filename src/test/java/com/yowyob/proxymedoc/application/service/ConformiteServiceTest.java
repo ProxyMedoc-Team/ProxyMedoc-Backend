@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.domain.model.Pagination;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.admin;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.patient;
 import static com.yowyob.proxymedoc.domain.model.Fixtures.pharmacien;
@@ -79,7 +80,7 @@ class ConformiteServiceTest {
         alertes = mock(AlertesUseCase.class);
         notifications = mock(NotificationsUseCase.class);
         service = new ConformiteService(utilisateurs, demandes, signalements, anonymisation, recus, evenements,
-                prescriptions, ordonnancesPapier, reservations, messages, alertes, notifications);
+                prescriptions, ordonnancesPapier, reservations, messages, alertes, notifications, AuditMetierTestSupport.succes());
         when(demandes.save(any())).thenAnswer(inv -> {
             DemandeEffacement d = inv.getArgument(0);
             if (d.getId() == null) {
@@ -121,7 +122,7 @@ class ConformiteServiceTest {
                 .expectError(AccesRefuseException.class).verify();
         StepVerifier.create(service.decider(patient(1), 6L, "ACCEPTER", "ok"))
                 .expectError(AccesRefuseException.class).verify();
-        StepVerifier.create(service.effacements(pharmacien(2, 10L), null, 0, 20))
+        StepVerifier.create(service.effacements(pharmacien(2, 10L), null, Pagination.de(0, 20)))
                 .expectError(AccesRefuseException.class).verify();
         verify(anonymisation, never()).effacerDonneesPatient(any(), any());
     }
@@ -172,7 +173,7 @@ class ConformiteServiceTest {
         r.setId(42L);
         MessageReservation msg = new MessageReservation();
         msg.setTexte("Je passe à 18 h");
-        when(prescriptions.lister(eq(p), any(), any(), eq(0), any())).thenReturn(Mono.just(new Page<>(List.of(), 0, 100, 0)));
+        when(prescriptions.lister(eq(p), any(), any(), eq(Pagination.de(0, Pagination.TAILLE_MAX)))).thenReturn(Mono.just(new Page<>(List.of(), 0, 100, 0)));
         when(ordonnancesPapier.lister(p)).thenReturn(Flux.empty());
         when(reservations.lister(p)).thenReturn(Flux.just(new ReservationDetaillee(r, "Amoxicilline", "Pharmacie 10", null)));
         when(messages.lire(p, 42L)).thenReturn(Mono.just(new Conversation(List.of(msg), true)));

@@ -1,5 +1,6 @@
 package com.yowyob.proxymedoc.application.service;
 
+import com.yowyob.proxymedoc.domain.model.Pagination;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -74,13 +75,14 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     private final HabilitationPort habilitations;
     private final EvenementsPort evenements;
     private final TransactionalOperator transaction;
+    private final AuditMetier audit;
 
     public PrescriptionService(PrescriptionRepositoryPort prescriptions, OrdonnanceRepositoryPort ordonnancesPapier,
                                PartageRepositoryPort partages,
                                EngagementRepositoryPort engagements, UtilisateurRepositoryPort utilisateurs,
                                PharmacieRepositoryPort pharmacies, ReferentielPort referentiel,
                                HabilitationPort habilitations, EvenementsPort evenements,
-                               TransactionalOperator transaction) {
+                               TransactionalOperator transaction, AuditMetier audit) {
         this.prescriptions = prescriptions;
         this.ordonnancesPapier = ordonnancesPapier;
         this.partages = partages;
@@ -91,6 +93,7 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
         this.habilitations = habilitations;
         this.evenements = evenements;
         this.transaction = transaction;
+        this.audit = audit;
     }
 
     // ------------------------------------------------------------------ ORD-01 : brouillon
@@ -112,6 +115,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
         return patient.filter(Utilisateur::estPatient)
                 .switchIfEmpty(Mono.error(new IllegalArgumentException("Patient introuvable")))
                 .flatMap(p -> prescriptions.save(Prescription.creer(medecin, p, LocalDateTime.now())))
+                .flatMap(saved -> audit.enregistrer(medecin, "PRESCRIPTION", saved.getId(),
+                                "PRESCRIPTION_BROUILLON_CREE", null, saved.getStatut().name())
+                        .thenReturn(saved))
                 .flatMap(this::detailler);
     }
 
@@ -135,7 +141,11 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                             .flatMap(lignes -> prescriptions.remplacerLignes(id, lignes).then())
                             // Sauvegarder l'en-tête incrémente sa version : un autre client qui a lu
                             // l'ancien contenu verra un conflit au lieu d'écraser ces lignes.
-                            .then(prescriptions.save(p));
+                            .then(prescriptions.save(p))
+                            .flatMap(saved -> audit.enregistrer(medecin, "PRESCRIPTION", saved.getId(),
+                                            "PRESCRIPTION_LIGNES_MODIFIEES", saved.getStatut().name(),
+                                            saved.getStatut().name())
+                                    .thenReturn(saved));
                 })
                 .flatMap(this::detailler);
     }
@@ -157,7 +167,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
         return trouverDuMedecin(id, medecin)
                 .flatMap(p -> {
                     p.verifierModifiable(medecin);
-                    return prescriptions.supprimerLignes(id).then(prescriptions.delete(p));
+                    return prescriptions.supprimerLignes(id).then(prescriptions.delete(p))
+                            .then(audit.enregistrer(medecin, "PRESCRIPTION", id,
+                                    "PRESCRIPTION_BROUILLON_SUPPRIME", p.getStatut().name(), "SUPPRIMEE"));
                 });
     }
 
@@ -181,7 +193,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                             });
                 })
                 .flatMap(prescriptions::save)
-                .flatMap(saved -> evenements.publier(new OrdonnanceEmise(saved.getCode(), saved.getPatientId(), false))
+                .flatMap(saved -> audit.enregistrer(medecin, "PRESCRIPTION", saved.getId(),
+                                "PRESCRIPTION_EMISE", "BROUILLON", saved.getStatut().name())
+                        .then(evenements.publier(new OrdonnanceEmise(saved.getCode(), saved.getPatientId(), false)))
                         .thenReturn(saved))
                 .flatMap(this::detailler);
     }
@@ -190,7 +204,10 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
 
     @Override
     public Mono<Page<PrescriptionDetaillee>> lister(Utilisateur user, EtatPrescription etat, OrigineOrdonnance origine,
-                                                    Integer page, Integer taille) {
+                                                    Pagination pagination) {
+        // TEC-02 : les plus récentes d'abord, sauf ?tri=date (les plus anciennes d'abord).
+        Comparator<java.time.LocalDateTime> sens = pagination.inverse(true)
+                ? Comparator.naturalOrder() : Comparator.reverseOrder();
         LocalDate aujourdHui = LocalDate.now();
         Flux<Prescription> liste;
         if (user == null) {
@@ -215,9 +232,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                 .map(details -> details.stream()
                         .filter(d -> etat == null || d.etat() == etat)
                         .sorted(Comparator.comparing((PrescriptionDetaillee d) -> d.prescription().getDateCreation(),
-                                Comparator.nullsLast(Comparator.reverseOrder())))
+                                Comparator.nullsLast(sens)))
                         .toList())
-                .map(details -> Page.de(details, page, taille));
+                .map(details -> Page.de(details, pagination.page(), pagination.taille()));
     }
 
     @Override
@@ -239,7 +256,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                     });
                 })
                 .flatMap(prescriptions::save)
-                .flatMap(saved -> cloturer(saved).thenReturn(saved))
+                .flatMap(saved -> audit.enregistrer(medecin, "PRESCRIPTION", saved.getId(),
+                                "PRESCRIPTION_ANNULEE", "EMISE", saved.getStatut().name())
+                        .then(cloturer(saved)).thenReturn(saved))
                 .flatMap(this::detailler);
     }
 
@@ -257,13 +276,17 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                     verifierVersion(ancienne, version);
                     return prescriptions.findLignes(id).collectList().flatMap(lignes -> {
                         Prescription nouvelle = ancienne.remplacer(medecin, lignes, LocalDateTime.now());
+                        String ancienStatut = ancienne.getStatut().name();
                         List<LignePrescription> copies = lignes.stream()
                                 .map(l -> l.copierPour(nouvelle.getId()))
                                 .toList();
                         return prescriptions.save(nouvelle)
                                 .flatMap(saved -> prescriptions.remplacerLignes(saved.getId(), copies).then()
                                         .then(prescriptions.save(ancienne))
-                                        .flatMap(remplacee -> cloturer(remplacee))
+                                        .flatMap(remplacee -> audit.enregistrer(medecin, "PRESCRIPTION",
+                                                        remplacee.getId(), "PRESCRIPTION_REMPLACEE", ancienStatut,
+                                                        remplacee.getStatut().name())
+                                                .then(cloturer(remplacee)))
                                         .thenReturn(saved));
                     });
                 })
@@ -311,6 +334,8 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                 .flatMap(saved -> prescriptions.remplacerLignes(saved.getId(), lignes).then()
                         // La transcription est d'emblée transmise à l'officine qui l'a saisie (PAR-01).
                         .then(partages.save(Partage.ouvrir(saved.getId(), papier.getPharmacieId(), LocalDateTime.now())))
+                        .then(audit.enregistrer(titulaire, "ORDONNANCE_PAPIER", papier.getId(), "PRESCRIPTION",
+                                saved.getId(), "PRESCRIPTION_TRANSCRITE", null, saved.getStatut().name()))
                         .then(evenements.publier(new OrdonnanceEmise(saved.getCode(), saved.getPatientId(), true)))
                         .thenReturn(saved));
     }
@@ -348,7 +373,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
         return prescriptions.findEmisesExpireesAvant(aujourdHui)
                 .filter(p -> p.expirerSiDepassee(aujourdHui))
                 .concatMap(p -> prescriptions.save(p)
-                        .flatMap(saved -> cloturer(saved).thenReturn(saved))
+                        .flatMap(saved -> audit.enregistrerSysteme(null, null, "PRESCRIPTION", saved.getId(),
+                                        "PRESCRIPTION_EXPIREE", "EMISE", saved.getStatut().name())
+                                .then(cloturer(saved)).thenReturn(saved))
                         .as(transaction::transactional)
                         .onErrorResume(e -> {
                             LOGGER.warn("Expiration de l'ordonnance {} reportée : {}", p.getId(), e.getMessage());
@@ -367,6 +394,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                         ? Mono.<Prescription>error(new TransitionInterditeException(
                                 "Cette ordonnance est déjà transmise à une officine : utilisez le transfert"))
                         : ouvrirPartage(p, pharmacieId)))
+                .flatMap(p -> audit.enregistrer(patient, "OFFICINE", pharmacieId, "PRESCRIPTION", p.getId(),
+                                "PRESCRIPTION_PARTAGEE", "NON_PARTAGEE", "PARTAGEE")
+                        .thenReturn(p))
                 .flatMap(this::detailler);
     }
 
@@ -375,6 +405,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
     public Mono<PrescriptionDetaillee> revoquerPartage(UUID id, Utilisateur patient) {
         return trouverDuPatient(id, patient)
                 .flatMap(p -> fermerPartageActif(p).thenReturn(p))
+                .flatMap(p -> audit.enregistrer(patient, "PRESCRIPTION", p.getId(),
+                                "PRESCRIPTION_PARTAGE_REVOQUE", "PARTAGEE", "NON_PARTAGEE")
+                        .thenReturn(p))
                 .flatMap(this::detailler);
     }
 
@@ -390,6 +423,9 @@ public class PrescriptionService implements PrescriptionsUseCase, PrescriptionsE
                                         "L'ordonnance est déjà transmise à cette officine"))
                                 // Révocation puis nouveau partage, dans la même transaction.
                                 : fermerPartageActif(p).then(ouvrirPartage(p, pharmacieId))))
+                .flatMap(p -> audit.enregistrer(patient, "OFFICINE", pharmacieId, "PRESCRIPTION", p.getId(),
+                                "PRESCRIPTION_PARTAGE_TRANSFERE", "PARTAGEE", "PARTAGEE")
+                        .thenReturn(p))
                 .flatMap(this::detailler);
     }
 

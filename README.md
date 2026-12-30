@@ -98,6 +98,10 @@ Créer un compte avec `POST /api/auth/register` (voir API_ROUTES.md), puis se co
   `src/main/resources/db/changelog/` (ne jamais modifier un fichier déjà fusionné), ajouté à
   `db.changelog-master.yaml`.
 
+Le bloc 6 (journal d'audit, idempotence, tri des listes, liens de fichiers, supervision) est décrit
+dans [docs/AUDIT.md](docs/AUDIT.md) ; la sauvegarde et la restauration dans
+[docs/SAUVEGARDE.md](docs/SAUVEGARDE.md).
+
 ## Portage de l'ancien backend ProxyMédoc
 
 Ce projet reprend l'ancien backend Spring MVC/JPA/MySQL dans le squelette DevStarter
