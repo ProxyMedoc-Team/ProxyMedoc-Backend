@@ -242,4 +242,153 @@ class Bloc4PostgresTest {
         assertThat(bloque()).isEqualTo(1);
         assertThat(historique.parReservation(r.getId()).collectList().block()).hasSize(2);
     }
+
+    @Autowired private com.yowyob.proxymedoc.application.service.ExpirationRetraitService retraits;
+
+    @Test
+    void uneReservationPreteNonRetireeSousDeuxHeuresEstExpiree() {
+        enStock(5);
+        Reservation r = reserver(client, 2).block();
+        db.sql("UPDATE reservation SET statut = 'PRETE', expire_le = :passe WHERE id = :id")
+                .bind("passe", LocalDateTime.now().minusMinutes(1))
+                .bind("id", r.getId())
+                .then().block();
+
+        retraits.expirer().block();
+        retraits.expirer().block();
+
+        assertThat(bloque()).isZero();
+    }
+
+    @Test
+    void onNePeutPasDepasserTroisBoitesEnPlusieursReservations() {
+        enStock(10);
+        reserver(client, 2).block();
+        Boolean refusee = reserver(client, 2)
+                .map(x -> false)
+                .onErrorResume(e -> Mono.just(true))
+                .block();
+
+        assertThat(refusee).isTrue();
+        assertThat(bloque()).isEqualTo(2);
+    }
+
+    @Autowired private com.yowyob.proxymedoc.application.service.DelivranceService delivrances;
+    @Autowired private com.yowyob.proxymedoc.application.service.ControleVersion controle;
+
+    private Utilisateur titulaire() {
+        Utilisateur u = com.yowyob.proxymedoc.domain.model.Fixtures.pharmacien(0, officine.getId());
+        u.setId(null);
+        String unique = UUID.randomUUID().toString();
+        u.setKernelSubject(unique);
+        u.setEmail(unique + "@test.cm");
+        Utilisateur cree = utilisateurs.save(u).block();
+        db.sql("INSERT INTO habilitation (utilisateur_id, type, numero, pieces, statut, date_expiration, "
+                        + "date_demande) VALUES (:u, 'PHARMACIEN_TITULAIRE', 'T-1', 'piece', 'VALIDEE', :fin, now())")
+                .bind("u", cree.getId())
+                .bind("fin", LocalDate.now().plusYears(1))
+                .then().block();
+        return cree;
+    }
+
+    private record Prete(Long id, Utilisateur pharmacien, String code) {
+    }
+
+    private Prete prete() {
+        enStock(10);
+        Utilisateur pharmacien = titulaire();
+        Reservation r = reserver(client, 2).block();
+        decisions.accepter(r.getId(), pharmacien, null).block();
+        decisions.avancer(r.getId(), pharmacien, StatutReservation.EN_PREPARATION).block();
+        decisions.avancer(r.getId(), pharmacien, StatutReservation.PRETE).block();
+        return new Prete(r.getId(), pharmacien, decisions.code(r.getId(), client).block());
+    }
+
+    private Mono<String> delivrer(Prete p, String code, List<com.yowyob.proxymedoc.application.service
+            .DelivranceService.Quantite> quantites) {
+        return delivrances.delivrer(p.id(), p.pharmacien(),
+                new com.yowyob.proxymedoc.application.service.DelivranceService.Demande(
+                        0L, code, ModeReglement.ESPECES, null, quantites));
+    }
+
+    private int physique() {
+        return db.sql("SELECT quantite_disponible FROM stock WHERE medicament_id = :m")
+                .bind("m", produit.getId())
+                .map(row -> row.get("quantite_disponible", Integer.class))
+                .one().block();
+    }
+
+    private Throwable erreur(Mono<?> action) {
+        return action.map(x -> (Throwable) new AssertionError("La délivrance aurait dû être refusée"))
+                .onErrorResume(e -> Mono.just(e))
+                .block();
+    }
+
+    @Test
+    void uneDelivranceCompleteSortLeStockEtEmetLeRecu() {
+        Prete p = prete();
+
+        String numero = delivrer(p, p.code(), null).block();
+
+        assertThat(numero).startsWith("REC-");
+        assertThat(physique()).isEqualTo(8);
+        assertThat(bloque()).isZero();
+        assertThat(lectureRecus.duPatient(client.getId()).collectList().block())
+                .singleElement()
+                .satisfies(l -> assertThat(l.quantite()).isEqualTo(2));
+    }
+
+    @Test
+    void uneDelivrancePartielleLibereLeReste() {
+        Prete p = prete();
+
+        delivrer(p, p.code(), List.of(new com.yowyob.proxymedoc.application.service.DelivranceService
+                .Quantite(produit.getId(), 1))).block();
+
+        assertThat(physique()).isEqualTo(9);
+        assertThat(bloque()).isZero();
+    }
+
+    @Test
+    void unMauvaisCodeEstRefuse() {
+        Prete p = prete();
+
+        assertThat(erreur(delivrer(p, "FAUX", null))).isInstanceOf(IllegalArgumentException.class);
+        assertThat(physique()).isEqualTo(10);
+        assertThat(bloque()).isEqualTo(2);
+    }
+
+    @Test
+    void uneSecondeDelivranceEstRefusee() {
+        Prete p = prete();
+        delivrer(p, p.code(), null).block();
+
+        assertThat(erreur(delivrer(p, p.code(), null)))
+                .isInstanceOf(com.yowyob.proxymedoc.domain.exception.TransitionInterditeException.class);
+        assertThat(physique()).isEqualTo(8);
+    }
+
+    @Test
+    void uneDelivranceApresDeuxHeuresEstRefusee() {
+        Prete p = prete();
+        db.sql("UPDATE reservation SET expire_le = :passe WHERE id = :id")
+                .bind("passe", LocalDateTime.now().minusMinutes(1))
+                .bind("id", p.id())
+                .then().block();
+
+        assertThat(erreur(delivrer(p, p.code(), null)))
+                .isInstanceOf(com.yowyob.proxymedoc.domain.exception.TransitionInterditeException.class);
+        assertThat(physique()).isEqualTo(10);
+    }
+
+    @Test
+    void uneVersionPerimeeAnnuleLaDelivrance() {
+        Prete p = prete();
+
+        Throwable e = erreur(controle.avec(p.id(), -5L, delivrer(p, p.code(), null)));
+
+        assertThat(e).isInstanceOf(com.yowyob.proxymedoc.domain.exception.TransitionInterditeException.class);
+        assertThat(physique()).isEqualTo(10);
+        assertThat(bloque()).isEqualTo(2);
+    }
 }

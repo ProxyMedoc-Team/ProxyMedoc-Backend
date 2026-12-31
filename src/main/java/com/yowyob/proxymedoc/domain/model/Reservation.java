@@ -3,6 +3,7 @@ package com.yowyob.proxymedoc.domain.model;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 
@@ -17,10 +18,6 @@ import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
  * </pre>
  */
 public class Reservation {
-    private java.util.UUID prescriptionId;
-
-    public java.util.UUID getPrescriptionId() { return prescriptionId; }
-    public void setPrescriptionId(java.util.UUID prescriptionId) { this.prescriptionId = prescriptionId; }
     private Long id;
     private Long patientId;
     private Long medicamentId;
@@ -31,6 +28,10 @@ public class Reservation {
     private LocalDate dateExpiration;
     private StatutReservation statut;
     private String motifRefus;
+    private UUID prescriptionId;
+
+    public UUID getPrescriptionId() { return prescriptionId; }
+    public void setPrescriptionId(UUID prescriptionId) { this.prescriptionId = prescriptionId; }
 
     public static final int DUREE_PAR_DEFAUT_JOURS = 7;
     public static final int DUREE_MAX_JOURS = 30;

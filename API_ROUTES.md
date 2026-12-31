@@ -1248,17 +1248,23 @@ Jeton requis partout. Cycle : `EN_ATTENTE` → `VALIDE` → `EN_PREPARATION` →
 | `POST /api/reservations/{id}/refuser` | Officine | `{version, motif}` |
 | `POST /api/reservations/{id}/preparer` | Officine | `{version}` |
 | `POST /api/reservations/{id}/prete` | Officine | `{version}` |
+| `POST /api/reservations/{id}/annuler` | Patient | `{version}` (avant la préparation) |
 | `GET /api/reservations/{id}/code` | Patient | code de retrait |
 | `POST /api/reservations/{id}/delivrer` | Titulaire habilité | `{version, codeRetrait, mode, reference?, lignes?:[{medicamentId, quantite}]}` |
 | `GET /api/reservations/{id}` | Patient, officine | détail, lignes, historique |
 | `GET /api/reservations/suivi?statut=&page=&taille=` | Patient, officine, admin | liste paginée |
 | `GET /api/recus?page=&taille=` et `GET /api/recus/{id}` | Patient, officine | reçus |
 
+Règles : 3 boîtes au maximum par médicament et par patient, toutes réservations en cours confondues.
+Une réservation `PRETE` doit être retirée dans les 2 heures, sinon elle passe à `EXPIREE` et le patient
+est notifié. Une ordonnance close annule ses réservations ouvertes.
+
 `mode` : `ESPECES`, `MOBILE_MONEY`, `ORANGE_MONEY`, `AUTRE`. Sans `lignes`, tout est délivré ; avec `lignes`,
 un médicament absent n'est pas délivré et sa quantité est libérée.
 
 L'annulation par le patient et les anciennes routes (`POST /api/reservations`,
-`PATCH /api/reservations/{id}/statut`) restent disponibles pour le frontend actuel.
+`PATCH /api/reservations/{id}/statut`) restent disponibles pour le frontend actuel,
+sauf le retrait (`RETIREE`), désormais refusé : il passe par `POST /api/reservations/{id}/delivrer`, qui émet le reçu.
 Pas encore fait : `Idempotency-Key` et journal d'audit (bloc 6), RES-06, REG-03, REG-04.
 
 ## 14. Bloc 5 · Notifications et alertes

@@ -149,21 +149,14 @@ public class ReservationService implements ReservationsUseCase {
         }
         return switch (r.getStatut()) {
             case REFUSEE, ANNULEE -> liberer(r);
-            case RETIREE -> refuserSiLignes(r).then(stocks.consommer(r.getMedicamentId(), r.getPharmacieId(), quantite(r)))
-                    .flatMap(consomme -> consomme
-                            ? marquerRetiree(r)
-                            : Mono.error(new IllegalStateException("Stock incohérent : les unités réservées "
-                                    + "ne sont plus en stock pour la réservation n°" + r.getId())));
+            case RETIREE -> Mono.error(new com.yowyob.proxymedoc.domain.exception.TransitionInterditeException(
+                    "Le retrait passe par POST /api/reservations/{id}/delivrer, qui émet le reçu"));
             default -> Mono.empty();
         };
     }
 
     private Mono<Void> creerLigne(Reservation r) {
         return liberation == null ? Mono.empty() : liberation.creerLigne(r);
-    }
-
-    private Mono<Void> marquerRetiree(Reservation r) {
-        return liberation == null ? Mono.empty() : liberation.marquerRetiree(r);
     }
 
     private Mono<Void> tracerExpiration(Reservation r) {
@@ -176,17 +169,6 @@ public class ReservationService implements ReservationsUseCase {
             return ancienne;
         }
         return liberation.liberer(r).flatMap(fait -> fait ? Mono.<Void>empty() : ancienne);
-    }
-
-    /** Une réservation à lignes se délivre par RES-04, pas par l'ancienne route. */
-    private Mono<Void> refuserSiLignes(Reservation r) {
-        if (liberation == null) {
-            return Mono.empty();
-        }
-        return liberation.exigeNouvelleRoute(r).flatMap(oui -> oui
-                ? Mono.<Void>error(new com.yowyob.proxymedoc.domain.exception.TransitionInterditeException(
-                        "Cette réservation doit être délivrée par la nouvelle route"))
-                : Mono.<Void>empty());
     }
 
     private static int quantite(Reservation r) {
