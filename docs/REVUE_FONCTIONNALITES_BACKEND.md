@@ -102,7 +102,7 @@ En pratique, les lots B, C et D ne peuvent donc pas avancer chacun de leur côt�
 | STK-04 : jamais la quantité exacte en public | `/api/pharmacies/with-stocks` renvoie les quantités | ✅ Corrigé : `indicateur` + `dateMaj` en public ; quantités pour l'officine seulement |
 | 409 unique pour deux situations (§2) | Pas de code d'erreur | ✅ Corrigé : champ `code` (`CONFLIT_VERSION`, `TRANSITION_INTERDITE`…), 415 ajouté |
 | TEC-04 : métriques pour l'admin (§2) | Retirées | ✅ Corrigé : `/actuator/metrics` réservé au rôle ADMIN |
-| RES-04 : `POST /api/reservations/{id}/delivrer` | Retrait provisoire par `PATCH /api/reservations/{id}/statut` avec `RETIREE` | ⏳ Relève du bloc 4 |
+| RES-04 : `POST /api/reservations/{id}/delivrer` | Retrait provisoire par `PATCH /api/reservations/{id}/statut` avec `RETIREE` | ✅ Corrigé (bloc 4) : le retrait passe par `/delivrer`, qui émet le reçu ; l'ancienne route le refuse |
 
 **Bloc 3 complet** : le P1 est sur `feature/bloc-3-ordonnances`. Le P2 est sur `feature/bloc-3-p2` :
 - **ORD-05** : correction d'une ordonnance émise par une nouvelle version liée ; l'ancienne passe à `REMPLACEE`.
@@ -110,13 +110,19 @@ En pratique, les lots B, C et D ne peuvent donc pas avancer chacun de leur côt�
 
 Le bloc 3 n'a pas de P3.
 
-**Bloc 7 complet**, sauf les reçus (bloc 4 non livré), sur `feature/bloc-7-administration` :
+**Bloc 7 complet** (les reçus sont branchés depuis le bloc 4), sur `feature/bloc-7-administration` :
 - **ADM-01** : tableau de bord agrégé ; tout chiffre de 1 à 4 est masqué, un terme recherché n'apparaît que s'il a été cherché par au moins 5 comptes.
 - **CNF-01** : export JSON du patient, relu par les cas d'usage des autres blocs avec le patient comme acteur.
 - **CNF-02** : effacement à décision motivée. Accepté, il anonymise le compte en une transaction et garde ordonnances et réservations.
 - **CNF-03** : exports CSV du stock et des reçus pour le titulaire, protégés contre l'injection de formules.
 - **SIG-01** : signalements traités par l'officine sans qu'elle connaisse l'identité du patient.
 - **Reçus** : ils passent par `RecusPort`. Le bloc 4 fournira l'implémentation, sans retoucher le bloc 7.
+
+**Bloc 4 complet**. Le P1 d'Oceanne est fusionné (PR #27). Le P2, qu'elle a codé sur trois branches, est repris et terminé sur `feature/bloc4-p2` :
+- **RES-06** : réorientation d'une réservation refusée, annulée ou expirée vers une autre officine, avec transfert de l'ordonnance. Une seule réorientation par réservation (`reorientee_vers`, migration 019), et rien n'est bloqué deux fois.
+- **REG-03** : correction d'un reçu. L'ancien est annulé avec un motif et remplacé par un nouveau reçu daté du jour et lié au précédent. Seul le règlement (mode, référence) se corrige.
+- **REG-04** : reçu en PDF, avec les mêmes droits que sa consultation.
+- **Reçus du bloc 7** : `RecusPort` est maintenant branché sur les vrais reçus (export du patient, CSV de l'officine).
 
 **Bloc 6 complet** sur `feature/bloc6-finalisation`, qui reprend le socle de Doba-DrXware (PR #25). Détails dans [AUDIT.md](AUDIT.md) :
 - **AUD-01** : journal d'audit écrit dans la transaction de chaque action importante, avec IP, application et correlationId. L'acteur système `0` / `SYSTEM` sert pour les tâches planifiées.

@@ -113,6 +113,9 @@ public class SecurityConfiguration {
                         // --- Parcours patient ---
                         .pathMatchers(HttpMethod.POST, "/api/reservations", "/api/reservations/multiple", "/api/ordonnances", "/api/ordonnances-papier")
                         .hasRole(PATIENT)
+                        // --- Bloc 4 (P2) : réorienter (RES-06), corriger un reçu (REG-03) ---
+                        .pathMatchers(HttpMethod.POST, "/api/reservations/*/reorienter").hasRole(PATIENT)
+                        .pathMatchers(HttpMethod.POST, "/api/recus/*/remplacer").hasRole(TITULAIRE)
                         .pathMatchers(HttpMethod.POST, "/api/ordonnances-papier/*/verification",
                                 "/api/ordonnances/*/verification", "/api/ordonnances-papier/*/transcription",
                                 "/api/ordonnances/*/transcription").hasRole(TITULAIRE)

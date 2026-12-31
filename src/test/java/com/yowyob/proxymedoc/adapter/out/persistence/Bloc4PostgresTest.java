@@ -277,7 +277,11 @@ class Bloc4PostgresTest {
     @Autowired private com.yowyob.proxymedoc.application.service.ControleVersion controle;
 
     private Utilisateur titulaire() {
-        Utilisateur u = com.yowyob.proxymedoc.domain.model.Fixtures.pharmacien(0, officine.getId());
+        return titulaireDe(officine.getId());
+    }
+
+    private Utilisateur titulaireDe(Long pharmacieId) {
+        Utilisateur u = com.yowyob.proxymedoc.domain.model.Fixtures.pharmacien(0, pharmacieId);
         u.setId(null);
         String unique = UUID.randomUUID().toString();
         u.setKernelSubject(unique);
@@ -390,5 +394,170 @@ class Bloc4PostgresTest {
         assertThat(e).isInstanceOf(com.yowyob.proxymedoc.domain.exception.TransitionInterditeException.class);
         assertThat(physique()).isEqualTo(10);
         assertThat(bloque()).isEqualTo(2);
+    }
+
+    // --- RES-06 : réorienter vers une autre officine ---
+
+    @Autowired private com.yowyob.proxymedoc.application.service.ReorientationService reorientations;
+
+    /** Une deuxième officine validée ; avec le même médicament en stock si {@code quantite} > 0. */
+    private record Autre(Long pharmacieId, Long medicamentId) {
+    }
+
+    private Autre autreOfficine(int quantite) {
+        Pharmacie p = pharmacie(0, StatutPharmacie.VALIDEE);
+        p.setId(null);
+        p.setNom("Pharmacie de la Gare");
+        Long pharmacieId = pharmacies.save(p).block().getId();
+        if (quantite <= 0) {
+            return new Autre(pharmacieId, null);
+        }
+        Medicament m = medicament(0, pharmacieId, "Amoxicilline", "500 mg");
+        m.setId(null);
+        Long medicamentId = medicaments.save(m).block().getId();
+        Stock s = stocks.save(Stock.nouveau(medicamentId, pharmacieId)).block();
+        stocks.appliquerMouvement(s.getId(), quantite, null).block();
+        return new Autre(pharmacieId, medicamentId);
+    }
+
+    private int bloqueDe(Long medicamentId) {
+        return db.sql("SELECT quantite_bloquee FROM stock WHERE medicament_id = :m")
+                .bind("m", medicamentId)
+                .map(row -> row.get("quantite_bloquee", Integer.class))
+                .one().block();
+    }
+
+    private Long reorienteeVers(Long reservationId) {
+        return db.sql("SELECT reorientee_vers FROM reservation WHERE id = :id")
+                .bind("id", reservationId)
+                .map(row -> java.util.Optional.ofNullable(row.get("reorientee_vers", Long.class)))
+                .one().block().orElse(null);
+    }
+
+    private Reservation refusee() {
+        enStock(5);
+        Reservation r = reserver(client, 2).block();
+        decisions.refuser(r.getId(), titulaire(), "Rupture").block();
+        return r;
+    }
+
+    @Test
+    void uneReservationRefuseeSeReorienteVersUneAutreOfficine() {
+        Reservation ancienne = refusee();
+        Autre autre = autreOfficine(5);
+
+        Reservation nouvelle = reorientations.reorienter(ancienne.getId(), client, autre.pharmacieId(), null).block();
+
+        assertThat(nouvelle.getPharmacieId()).isEqualTo(autre.pharmacieId());
+        assertThat(nouvelle.getStatut()).isEqualTo(StatutReservation.EN_ATTENTE);
+        assertThat(bloqueDe(autre.medicamentId())).isEqualTo(2);
+        assertThat(bloque()).isZero();
+        assertThat(reorienteeVers(ancienne.getId())).isEqualTo(nouvelle.getId());
+        assertThat(historique.parReservation(ancienne.getId()).collectList().block())
+                .anySatisfy(e -> assertThat(e.motif()).contains("n°" + nouvelle.getId()));
+    }
+
+    @Test
+    void uneSecondeReorientationEstRefusee() {
+        Reservation ancienne = refusee();
+        Autre autre = autreOfficine(5);
+        reorientations.reorienter(ancienne.getId(), client, autre.pharmacieId(), null).block();
+        Autre troisieme = autreOfficine(5);
+
+        assertThat(erreur(reorientations.reorienter(ancienne.getId(), client, troisieme.pharmacieId(), null)))
+                .isInstanceOf(com.yowyob.proxymedoc.domain.exception.TransitionInterditeException.class);
+        assertThat(bloqueDe(troisieme.medicamentId())).isZero();
+    }
+
+    @Test
+    void uneReservationEncoreActiveNeSeReorientePas() {
+        enStock(5);
+        Reservation r = reserver(client, 2).block();
+        Autre autre = autreOfficine(5);
+
+        assertThat(erreur(reorientations.reorienter(r.getId(), client, autre.pharmacieId(), null)))
+                .isInstanceOf(com.yowyob.proxymedoc.domain.exception.TransitionInterditeException.class);
+        assertThat(bloqueDe(autre.medicamentId())).isZero();
+        assertThat(bloque()).isEqualTo(2);
+    }
+
+    @Test
+    void uneOfficineSansLeMedicamentEstRefusee() {
+        Reservation ancienne = refusee();
+        Autre vide = autreOfficine(0);
+
+        assertThat(erreur(reorientations.reorienter(ancienne.getId(), client, vide.pharmacieId(), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(reorienteeVers(ancienne.getId())).isNull();
+    }
+
+    @Test
+    void laReservationDUnAutrePatientEstIntrouvable() {
+        Reservation ancienne = refusee();
+        Autre autre = autreOfficine(5);
+
+        assertThat(erreur(reorientations.reorienter(ancienne.getId(), compte(), autre.pharmacieId(), null)))
+                .isInstanceOf(com.yowyob.proxymedoc.domain.exception.IntrouvableException.class);
+    }
+
+    // --- REG-03 : corriger un reçu ---
+
+    @Autowired private com.yowyob.proxymedoc.application.service.RemplacementRecuService remplacements;
+
+    private Long recuId(String numero) {
+        return db.sql("SELECT id FROM recu WHERE numero = :n")
+                .bind("n", numero)
+                .map(row -> row.get("id", Long.class))
+                .one().block();
+    }
+
+    @Test
+    void unRecuCorrigeEstAnnuleEtRemplaceParUnRecuLie() {
+        Prete p = prete();
+        Long ancien = recuId(delivrer(p, p.code(), null).block());
+
+        Long nouveau = remplacements.remplacer(ancien, p.pharmacien(), "Payé par Mobile Money",
+                ModeReglement.MOBILE_MONEY, "MM-123").block();
+
+        var lignesRecu = db.sql("SELECT id, annule_le, motif_annulation, remplace_recu_id, mode_reglement, reference, "
+                        + "montant, emis_le FROM recu WHERE reservation_id = :r ORDER BY id")
+                .bind("r", p.id())
+                .fetch().all().collectList().block();
+        assertThat(lignesRecu).hasSize(2);
+        var a = lignesRecu.get(0);
+        var n = lignesRecu.get(1);
+        assertThat(a.get("annule_le")).isNotNull();
+        assertThat(a.get("motif_annulation")).isEqualTo("Payé par Mobile Money");
+        assertThat(n.get("id")).isEqualTo(nouveau);
+        assertThat(n.get("annule_le")).isNull();
+        assertThat(n.get("remplace_recu_id")).isEqualTo(ancien);
+        assertThat(n.get("mode_reglement")).isEqualTo("MOBILE_MONEY");
+        assertThat(n.get("reference")).isEqualTo("MM-123");
+        assertThat(n.get("montant")).isEqualTo(a.get("montant"));
+        assertThat(n.get("emis_le")).isEqualTo(a.get("annule_le"));
+        assertThat(db.sql("SELECT COUNT(*) AS n FROM recu_ligne WHERE recu_id = :id").bind("id", nouveau)
+                .map(row -> ((Number) row.get("n")).intValue()).one().block()).isEqualTo(1);
+    }
+
+    @Test
+    void unRecuDejaRemplaceNePeutPlusEtreRemplace() {
+        Prete p = prete();
+        Long ancien = recuId(delivrer(p, p.code(), null).block());
+        remplacements.remplacer(ancien, p.pharmacien(), "Erreur", ModeReglement.ORANGE_MONEY, null).block();
+
+        assertThat(erreur(remplacements.remplacer(ancien, p.pharmacien(), "Encore", ModeReglement.ESPECES, null)))
+                .isInstanceOf(com.yowyob.proxymedoc.domain.exception.IntrouvableException.class);
+    }
+
+    @Test
+    void uneAutreOfficineNePeutPasCorrigerLeRecu() {
+        Prete p = prete();
+        Long ancien = recuId(delivrer(p, p.code(), null).block());
+        Utilisateur ailleurs = titulaireDe(autreOfficine(0).pharmacieId());
+
+        assertThat(erreur(remplacements.remplacer(ancien, ailleurs, "Erreur", ModeReglement.ESPECES, null)))
+                .isInstanceOf(com.yowyob.proxymedoc.domain.exception.IntrouvableException.class);
+        assertThat(db.sql("SELECT annule_le FROM recu WHERE id = :id").bind("id", ancien)
+                .fetch().one().block().get("annule_le")).isNull();
     }
 }

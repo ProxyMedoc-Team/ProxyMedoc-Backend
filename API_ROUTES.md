@@ -1254,6 +1254,9 @@ Jeton requis partout. Cycle : `EN_ATTENTE` → `VALIDE` → `EN_PREPARATION` →
 | `GET /api/reservations/{id}` | Patient, officine | détail, lignes, historique |
 | `GET /api/reservations/suivi?statut=&page=&taille=` | Patient, officine, admin | liste paginée |
 | `GET /api/recus?page=&taille=` et `GET /api/recus/{id}` | Patient, officine | reçus |
+| `POST /api/reservations/{id}/reorienter` | Patient | `{pharmacieId, dateLimite?}` : nouvelle demande dans une autre officine (RES-06) |
+| `POST /api/recus/{id}/remplacer` | Titulaire habilité | `{motif, mode?, reference?}` : annule le reçu et en émet un nouveau lié (REG-03) |
+| `GET /api/recus/{id}/pdf` | Patient, officine | reçu en PDF (REG-04) |
 
 Règles : 3 boîtes au maximum par médicament et par patient, toutes réservations en cours confondues.
 Une réservation `PRETE` doit être retirée dans les 2 heures, sinon elle passe à `EXPIREE` et le patient
@@ -1265,7 +1268,22 @@ un médicament absent n'est pas délivré et sa quantité est libérée.
 L'annulation par le patient et les anciennes routes (`POST /api/reservations`,
 `PATCH /api/reservations/{id}/statut`) restent disponibles pour le frontend actuel,
 sauf le retrait (`RETIREE`), désormais refusé : il passe par `POST /api/reservations/{id}/delivrer`, qui émet le reçu.
-Pas encore fait : `Idempotency-Key` et journal d'audit (bloc 6), RES-06, REG-03, REG-04.
+Chaque étape est inscrite dans le journal d'audit (bloc 6), et toutes ces routes acceptent l'en-tête
+`Idempotency-Key`.
+
+**Réorienter (RES-06)** : seulement une réservation `REFUSEE`, `ANNULEE` ou `EXPIREE`, vers une autre
+officine qui propose tous ses médicaments. L'ordonnance éventuelle y est transférée (PAR-02). Une
+réservation n'est réorientée qu'une fois : elle garde le numéro de la nouvelle (`reorientee_vers`).
+Rien n'est bloqué deux fois, puisque l'ancienne est déjà libérée. Réponse : `{id, statut, dateLimite}`.
+
+**Corriger un reçu (REG-03)** : un reçu n'est jamais modifié. Il est annulé (motif requis) et remplacé
+par un nouveau reçu, daté du jour de la correction et lié au précédent (`remplace_recu_id`). Seul le
+règlement (mode, référence) se corrige : les quantités et le montant suivent la délivrance et le stock.
+Un reçu déjà remplacé, ou d'une autre officine, renvoie 404. Réponse : `{id, remplace}`.
+
+**Reçu en PDF (REG-04)** : mêmes droits que `GET /api/recus/{id}` (le reçu d'un tiers renvoie 404). Le
+PDF est en texte simple (police Courier, encodage Windows-1252) : un caractère hors de cet encodage
+s'affiche « ? ». Un reçu annulé porte la mention « REÇU ANNULÉ ».
 
 ## 14. Bloc 5 · Notifications et alertes
 

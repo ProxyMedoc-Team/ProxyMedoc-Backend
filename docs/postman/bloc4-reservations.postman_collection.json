@@ -19,6 +19,10 @@
     {
       "key": "reservation",
       "value": "1"
+    },
+    {
+      "key": "recu",
+      "value": "1"
     }
   ],
   "item": [
@@ -192,6 +196,61 @@
       "request": {
         "method": "GET",
         "url": "{{url}}/api/recus",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Réorienter (RES-06)",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/reservations/{{reservation}}/reorienter",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"pharmacieId\": 2}"
+        }
+      }
+    },
+    {
+      "name": "Corriger un reçu (REG-03)",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/recus/{{recu}}/remplacer",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{officine}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"motif\": \"Payé par Mobile Money\", \"mode\": \"MOBILE_MONEY\", \"reference\": \"MM-123\"}"
+        }
+      }
+    },
+    {
+      "name": "Reçu en PDF (REG-04)",
+      "request": {
+        "method": "GET",
+        "url": "{{url}}/api/recus/{{recu}}/pdf",
         "header": [
           {
             "key": "Authorization",
