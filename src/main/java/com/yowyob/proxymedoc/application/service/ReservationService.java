@@ -3,6 +3,7 @@ package com.yowyob.proxymedoc.application.service;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +43,14 @@ public class ReservationService implements ReservationsUseCase {
     private final TransactionalOperator transaction;
     private final AuditMetier audit;
 
+    private LiberationLignes liberation;
+
+    @Autowired
+    public void setLiberation(LiberationLignes liberation) {
+        this.liberation = liberation;
+    }
+
+    @Autowired
     public ReservationService(ReservationRepositoryPort reservations, MedicamentRepositoryPort medicaments,
                               PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks,
                               UtilisateurRepositoryPort utilisateurs, EvenementsPort evenements,
@@ -81,9 +90,9 @@ public class ReservationService implements ReservationsUseCase {
                             return stocks.bloquer(medicamentId, pharmacieId, reservation.getQuantite())
                                     .flatMap(bloque -> bloque
                                             ? reservations.save(reservation)
-                                                    .flatMap(saved -> audit.enregistrer(patient, "OFFICINE", pharmacieId,
+                                                    .flatMap(saved -> creerLigne(saved).then(audit.enregistrer(patient, "OFFICINE", pharmacieId,
                                                                     "RESERVATION", saved.getId(), "RESERVATION_CREEE",
-                                                                    null, saved.getStatut().name())
+                                                                    null, saved.getStatut().name()))
                                                             .then(evenements.publier(changement(saved)))
                                                             .thenReturn(new ReservationDetaillee(saved,
                                                                     t.getT1().getDenomination(), t.getT2().getNom(),
@@ -139,14 +148,27 @@ public class ReservationService implements ReservationsUseCase {
             return Mono.empty();
         }
         return switch (r.getStatut()) {
-            case REFUSEE, ANNULEE -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r));
-            case RETIREE -> stocks.consommer(r.getMedicamentId(), r.getPharmacieId(), quantite(r))
-                    .flatMap(consomme -> consomme
-                            ? Mono.<Void>empty()
-                            : Mono.error(new IllegalStateException("Stock incohérent : les unités réservées "
-                                    + "ne sont plus en stock pour la réservation n°" + r.getId())));
+            case REFUSEE, ANNULEE -> liberer(r);
+            case RETIREE -> Mono.error(new com.yowyob.proxymedoc.domain.exception.TransitionInterditeException(
+                    "Le retrait passe par POST /api/reservations/{id}/delivrer, qui émet le reçu"));
             default -> Mono.empty();
         };
+    }
+
+    private Mono<Void> creerLigne(Reservation r) {
+        return liberation == null ? Mono.empty() : liberation.creerLigne(r);
+    }
+
+    private Mono<Void> tracerExpiration(Reservation r) {
+        return liberation == null ? Mono.empty() : liberation.tracerExpiration(r);
+    }
+
+    private Mono<Void> liberer(Reservation r) {
+        Mono<Void> ancienne = Mono.defer(() -> stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r)));
+        if (liberation == null) {
+            return ancienne;
+        }
+        return liberation.liberer(r).flatMap(fait -> fait ? Mono.<Void>empty() : ancienne);
     }
 
     private static int quantite(Reservation r) {
@@ -173,8 +195,9 @@ public class ReservationService implements ReservationsUseCase {
                 .filter(r -> r.expirerSiDepassee(aujourdHui))
                 .concatMap(r -> {
                     StatutReservation ancien = r.getStatut();
-                    return stocks.liberer(r.getMedicamentId(), r.getPharmacieId(), quantite(r))
+                    return liberer(r)
                         .then(reservations.save(r))
+                        .flatMap(saved -> tracerExpiration(saved).thenReturn(saved))
                         .flatMap(saved -> audit.enregistrerSysteme("OFFICINE", saved.getPharmacieId(),
                                         "RESERVATION", saved.getId(), "RESERVATION_EXPIREE", ancien.name(),
                                         saved.getStatut().name())

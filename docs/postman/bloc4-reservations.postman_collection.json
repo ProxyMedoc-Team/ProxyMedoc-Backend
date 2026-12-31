@@ -1,0 +1,204 @@
+{
+  "info": {
+    "name": "ProxyMédoc - Bloc 4",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "url",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "patient",
+      "value": ""
+    },
+    {
+      "key": "officine",
+      "value": ""
+    },
+    {
+      "key": "reservation",
+      "value": "1"
+    }
+  ],
+  "item": [
+    {
+      "name": "Réserver",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/reservations/multiple",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"pharmacieId\": 1, \"lignes\": [{\"medicamentId\": 1, \"quantite\": 1}]}"
+        }
+      }
+    },
+    {
+      "name": "Accepter",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/reservations/{{reservation}}/accepter",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{officine}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"version\": 0}"
+        }
+      }
+    },
+    {
+      "name": "Refuser",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/reservations/{{reservation}}/refuser",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{officine}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"version\": 0, \"motif\": \"Rupture\"}"
+        }
+      }
+    },
+    {
+      "name": "Préparer",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/reservations/{{reservation}}/preparer",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{officine}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"version\": 1}"
+        }
+      }
+    },
+    {
+      "name": "Marquer prête",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/reservations/{{reservation}}/prete",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{officine}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"version\": 2}"
+        }
+      }
+    },
+    {
+      "name": "Code de retrait",
+      "request": {
+        "method": "GET",
+        "url": "{{url}}/api/reservations/{{reservation}}/code",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Délivrer",
+      "request": {
+        "method": "POST",
+        "url": "{{url}}/api/reservations/{{reservation}}/delivrer",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{officine}}"
+          },
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"version\": 3, \"codeRetrait\": \"CODE\", \"mode\": \"ESPECES\"}"
+        }
+      }
+    },
+    {
+      "name": "Détail",
+      "request": {
+        "method": "GET",
+        "url": "{{url}}/api/reservations/{{reservation}}",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Liste",
+      "request": {
+        "method": "GET",
+        "url": "{{url}}/api/reservations/suivi?page=0&taille=20",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient}}"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Reçus",
+      "request": {
+        "method": "GET",
+        "url": "{{url}}/api/recus",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{patient}}"
+          }
+        ]
+      }
+    }
+  ]
+}

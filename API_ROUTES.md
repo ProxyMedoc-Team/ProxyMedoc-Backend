@@ -1238,25 +1238,34 @@ Sans route :
 
 ## 13. Bloc 4 · Réservation, délivrance et reçu
 
-| Méthode | Route | Accès | Corps / remarque | ID | État |
-|---|---|---|---|---|---|
-| POST | `/api/reservations` | Patient | { pharmacieId, lignes[], dateLimite, prescriptionId? } | RES-01 | **à modifier** |
-| POST | `/api/reservations/{id}/accepter` | Officine | { version, dateRetrait } | RES-02 | nouvelle |
-| POST | `/api/reservations/{id}/refuser` | Officine | { version, motif } | RES-02 | nouvelle |
-| POST | `/api/reservations/{id}/preparer` | Officine | { version } | RES-03 | nouvelle |
-| POST | `/api/reservations/{id}/prete` | Officine | { version } | RES-03 | nouvelle |
-| POST | `/api/reservations/{id}/delivrer` | Titulaire | { version, codeRetrait, lignes[], reglement } | RES-04 | nouvelle |
-| POST | `/api/reservations/{id}/annuler` | Patient | { version } | RES-05 | nouvelle |
-| POST | `/api/reservations/{id}/reorienter` | Patient | { pharmacieId } ; crée une nouvelle demande | RES-06 | nouvelle |
-| GET | `/api/reservations?statut=&page=` | Patient, Officine, Admin | + pagination | RES-07 | **à modifier** |
-| GET | `/api/reservations/{id}` | Patient, Officine | historique ; code de retrait pour le patient | RES-07 | nouvelle |
-| GET | `/api/recus?page=` | Patient, Officine |  | REG-02 | nouvelle |
-| GET | `/api/recus/{id}` | Patient, Officine |  | REG-02 | nouvelle |
-| POST | `/api/recus/{id}/remplacer` | Titulaire | { motif, corrections } | REG-03 | nouvelle |
-| GET | `/api/recus/{id}/pdf` | Patient, Officine |  | REG-04 | nouvelle |
+Jeton requis partout. Cycle : `EN_ATTENTE` → `VALIDE` → `EN_PREPARATION` → `PRETE` → `RETIREE`
+(sorties : `REFUSEE`, `ANNULEE`, `EXPIREE`). Les actions exigent la `version` lue (409 si elle a changé).
 
-Sans route : 
-- REG-01 : Pas de route propre : objet reglement dans POST /api/reservations/{id}/delivrer.
+| Méthode et route | Qui | Corps |
+|---|---|---|
+| `POST /api/reservations/multiple` | Patient | `{pharmacieId, lignes:[{medicamentId, quantite, lignePrescriptionId?}], dateLimite?, prescriptionId?}` |
+| `POST /api/reservations/{id}/accepter` | Officine | `{version, dateRetrait?}` |
+| `POST /api/reservations/{id}/refuser` | Officine | `{version, motif}` |
+| `POST /api/reservations/{id}/preparer` | Officine | `{version}` |
+| `POST /api/reservations/{id}/prete` | Officine | `{version}` |
+| `POST /api/reservations/{id}/annuler` | Patient | `{version}` (avant la préparation) |
+| `GET /api/reservations/{id}/code` | Patient | code de retrait |
+| `POST /api/reservations/{id}/delivrer` | Titulaire habilité | `{version, codeRetrait, mode, reference?, lignes?:[{medicamentId, quantite}]}` |
+| `GET /api/reservations/{id}` | Patient, officine | détail, lignes, historique |
+| `GET /api/reservations/suivi?statut=&page=&taille=` | Patient, officine, admin | liste paginée |
+| `GET /api/recus?page=&taille=` et `GET /api/recus/{id}` | Patient, officine | reçus |
+
+Règles : 3 boîtes au maximum par médicament et par patient, toutes réservations en cours confondues.
+Une réservation `PRETE` doit être retirée dans les 2 heures, sinon elle passe à `EXPIREE` et le patient
+est notifié. Une ordonnance close annule ses réservations ouvertes.
+
+`mode` : `ESPECES`, `MOBILE_MONEY`, `ORANGE_MONEY`, `AUTRE`. Sans `lignes`, tout est délivré ; avec `lignes`,
+un médicament absent n'est pas délivré et sa quantité est libérée.
+
+L'annulation par le patient et les anciennes routes (`POST /api/reservations`,
+`PATCH /api/reservations/{id}/statut`) restent disponibles pour le frontend actuel,
+sauf le retrait (`RETIREE`), désormais refusé : il passe par `POST /api/reservations/{id}/delivrer`, qui émet le reçu.
+Pas encore fait : `Idempotency-Key` et journal d'audit (bloc 6), RES-06, REG-03, REG-04.
 
 ## 14. Bloc 5 · Notifications et alertes
 

@@ -3,6 +3,7 @@ package com.yowyob.proxymedoc.domain.model;
 import java.time.LocalDate;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import com.yowyob.proxymedoc.domain.exception.AccesRefuseException;
 import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
 
@@ -17,7 +18,6 @@ import com.yowyob.proxymedoc.domain.exception.TransitionInterditeException;
  * </pre>
  */
 public class Reservation {
-
     private Long id;
     private Long patientId;
     private Long medicamentId;
@@ -28,11 +28,16 @@ public class Reservation {
     private LocalDate dateExpiration;
     private StatutReservation statut;
     private String motifRefus;
+    private UUID prescriptionId;
+
+    public UUID getPrescriptionId() { return prescriptionId; }
+    public void setPrescriptionId(UUID prescriptionId) { this.prescriptionId = prescriptionId; }
 
     public static final int DUREE_PAR_DEFAUT_JOURS = 7;
     public static final int DUREE_MAX_JOURS = 30;
     public static final int QUANTITE_MAX = 100;
-    public static final Set<StatutReservation> ACTIVES = Set.of(StatutReservation.EN_ATTENTE, StatutReservation.VALIDE);
+    public static final Set<StatutReservation> ACTIVES = Set.of(StatutReservation.EN_ATTENTE, StatutReservation.VALIDE,
+            StatutReservation.EN_PREPARATION, StatutReservation.PRETE);
 
     /**
      * Nouvelle réservation de {@code quantite} boîtes (1 par défaut) : le stock disponible doit
@@ -91,7 +96,7 @@ public class Reservation {
                 if (!estDuPatient(acteur)) {
                     throw new AccesRefuseException("Seul le patient peut annuler sa réservation");
                 }
-                if (!ACTIVES.contains(statut)) {
+                if (statut != StatutReservation.EN_ATTENTE && statut != StatutReservation.VALIDE) {
                     throw new TransitionInterditeException("Une réservation " + statut + " ne peut plus être annulée");
                 }
             }
@@ -106,11 +111,21 @@ public class Reservation {
                     throw new IllegalArgumentException("Le motif du refus est requis");
                 }
             }
+            case EN_PREPARATION, PRETE -> {
+                if (!estDeLaPharmacieDe(acteur)) {
+                    throw new AccesRefuseException("Seule la pharmacie concernée peut préparer la réservation");
+                }
+                StatutReservation attendu = nouveau == StatutReservation.PRETE
+                        ? StatutReservation.EN_PREPARATION : StatutReservation.VALIDE;
+                if (statut != attendu) {
+                    throw new TransitionInterditeException("Transition " + statut + " → " + nouveau + " non autorisée");
+                }
+            }
             case RETIREE -> {
                 if (!estDeLaPharmacieDe(acteur)) {
                     throw new AccesRefuseException("Seule la pharmacie concernée peut enregistrer le retrait");
                 }
-                if (statut != StatutReservation.VALIDE) {
+                if (statut != StatutReservation.VALIDE && statut != StatutReservation.PRETE) {
                     throw new TransitionInterditeException("Seule une réservation VALIDE peut être retirée (statut actuel : "
                             + statut + ")");
                 }
