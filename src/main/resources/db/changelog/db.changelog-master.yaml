@@ -26,10 +26,12 @@ databaseChangeLog:
   - include:
       file: db/changelog/013-bloc4-reservation-ordonnance.sql
   - include:
-      file: db/changelog/015-bloc4-relecture.sql
-  - include:
-      file: db/changelog/014-bloc4-retrait.sql
-  - include:
       file: db/changelog/014-bloc6-audit.sql
   - include:
       file: db/changelog/015-bloc6-idempotence.sql
+  - include:
+      file: db/changelog/016-bloc4-relecture.sql
+  - include:
+      file: db/changelog/017-bloc4-retrait.sql
+  - include:
+      file: db/changelog/018-bloc4-delai-retrait.sql
