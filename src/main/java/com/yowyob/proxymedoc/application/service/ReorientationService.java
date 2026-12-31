@@ -24,11 +24,14 @@ public class ReorientationService {
     private final CorrespondancesUseCase correspondances;
     private final PrescriptionsUseCase ordonnances;
     private final CreationReservationService creation;
+    private final HistoriqueReservationPort historique;
+    private final org.springframework.r2dbc.core.DatabaseClient db;
 
     public ReorientationService(ReservationRepositoryPort reservations, LigneReservationRepositoryPort lignes,
             MedicamentRepositoryPort medicaments, PrescriptionRepositoryPort prescriptions,
             CorrespondancesUseCase correspondances, @Lazy PrescriptionsUseCase ordonnances,
-            CreationReservationService creation) {
+            CreationReservationService creation, HistoriqueReservationPort historique,
+            org.springframework.r2dbc.core.DatabaseClient db) {
         this.reservations = reservations;
         this.lignes = lignes;
         this.medicaments = medicaments;
@@ -36,12 +39,10 @@ public class ReorientationService {
         this.correspondances = correspondances;
         this.ordonnances = ordonnances;
         this.creation = creation;
+        this.historique = historique;
+        this.db = db;
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private HistoriqueReservationPort historique;
-    @org.springframework.beans.factory.annotation.Autowired
-    private org.springframework.r2dbc.core.DatabaseClient db;
 
     private static final String MARQUE = "Réorientée";
 
