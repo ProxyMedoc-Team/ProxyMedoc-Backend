@@ -86,23 +86,14 @@ class ReservationServiceTest {
     }
 
     @Test
-    void leRetraitSortLesUnitesBloqueesDuStock() {
+    void leRetraitParLAncienneRouteEstRefuse() {
         when(reservations.findById(42L)).thenReturn(Mono.just(validee(2)));
-
-        service.changerStatut(42L, pharmacien(2, 10L), StatutReservation.RETIREE, null).block();
-
-        verify(stocks).consommer(5L, 10L, 2);
-        verify(stocks, never()).liberer(anyLong(), anyLong(), anyInt());
-    }
-
-    @Test
-    void leRetraitEchoueSiLeStockNeContientPlusLesUnites() {
-        when(reservations.findById(42L)).thenReturn(Mono.just(validee(2)));
-        when(stocks.consommer(5L, 10L, 2)).thenReturn(Mono.just(false));
 
         StepVerifier.create(service.changerStatut(42L, pharmacien(2, 10L), StatutReservation.RETIREE, null))
-                .expectErrorMatches(e -> e instanceof IllegalStateException && e.getMessage().contains("incohérent"))
+                .expectError(com.yowyob.proxymedoc.domain.exception.TransitionInterditeException.class)
                 .verify();
+
+        verify(stocks, never()).consommer(anyLong(), anyLong(), anyInt());
     }
 
     @Test

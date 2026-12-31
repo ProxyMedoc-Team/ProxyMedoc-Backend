@@ -1263,7 +1263,8 @@ est notifié. Une ordonnance close annule ses réservations ouvertes.
 un médicament absent n'est pas délivré et sa quantité est libérée.
 
 L'annulation par le patient et les anciennes routes (`POST /api/reservations`,
-`PATCH /api/reservations/{id}/statut`) restent disponibles pour le frontend actuel.
+`PATCH /api/reservations/{id}/statut`) restent disponibles pour le frontend actuel,
+sauf le retrait (`RETIREE`), désormais refusé : il passe par `POST /api/reservations/{id}/delivrer`, qui émet le reçu.
 Pas encore fait : `Idempotency-Key` et journal d'audit (bloc 6), RES-06, REG-03, REG-04.
 
 ## 14. Bloc 5 · Notifications et alertes

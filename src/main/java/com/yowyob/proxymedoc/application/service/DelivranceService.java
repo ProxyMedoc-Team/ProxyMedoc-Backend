@@ -111,6 +111,14 @@ public class DelivranceService {
         if (liste.isEmpty()) {
             return Mono.error(new TransitionInterditeException("Réservation sans ligne"));
         }
+        if (demande.lignes() != null) {
+            if (demande.lignes().stream().anyMatch(q -> q == null || q.medicamentId() == null)) {
+                return Mono.error(new IllegalArgumentException("Le médicament est requis"));
+            }
+            if (demande.lignes().stream().map(Quantite::medicamentId).distinct().count() != demande.lignes().size()) {
+                return Mono.error(new IllegalArgumentException("Un médicament ne doit apparaître qu'une fois"));
+            }
+        }
         Map<Long, Integer> demandees = demande.lignes() == null ? Map.of()
                 : demande.lignes().stream().collect(Collectors.toMap(Quantite::medicamentId, Quantite::quantite));
         if (demandees.keySet().stream()

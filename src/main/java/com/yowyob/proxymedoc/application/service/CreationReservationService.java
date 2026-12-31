@@ -34,7 +34,7 @@ public class CreationReservationService {
             HistoriqueReservationPort historique, MedicamentRepositoryPort medicaments,
             PharmacieRepositoryPort pharmacies, StockRepositoryPort stocks, PrescriptionRepositoryPort prescriptions,
             CorrespondancesUseCase correspondances, @Lazy  PrescriptionsEngagementUseCase engagement,
-            EvenementsPort evenements, AuditMetier audit) {
+            EvenementsPort evenements, AuditMetier audit, LimiteBoites limite) {
         this.audit = audit;
         this.reservations = reservations;
         this.lignes = lignes;
@@ -46,10 +46,10 @@ public class CreationReservationService {
         this.correspondances = correspondances;
         this.engagement = engagement;
         this.evenements = evenements;
+        this.limite = limite;
     }
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private LimiteBoites limite;
+    private final LimiteBoites limite;
 
     private record Prete(DemandeReservation.Ligne demande, Medicament medicament, Stock stock) {
     }
