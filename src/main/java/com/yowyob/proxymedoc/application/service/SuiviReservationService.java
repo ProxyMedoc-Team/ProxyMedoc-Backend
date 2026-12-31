@@ -20,7 +20,7 @@ public class SuiviReservationService {
 
     /** Réservée au patient et à l'officine concernée ; sinon introuvable. */
     public Mono<Map<String, Object>> detail(Long id, Utilisateur u) {
-        return lire("SELECT id, statut, version, date_reservation, date_expiration, date_retrait, motif_refus, "
+        return lire("SELECT id, statut, version, date_reservation, date_expiration, date_retrait, expire_le, motif_refus, "
                         + "code_retrait FROM reservation WHERE id = :id AND " + filtre(u), u)
                 .bind("id", id)
                 .fetch().one()

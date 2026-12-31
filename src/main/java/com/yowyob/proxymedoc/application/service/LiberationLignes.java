@@ -18,20 +18,20 @@ public class LiberationLignes {
     private final StockRepositoryPort stocks;
     private final PrescriptionsEngagementUseCase engagement;
 
-    @org.springframework.beans.factory.annotation.Autowired
-    private com.yowyob.proxymedoc.application.port.out.HistoriqueReservationPort historique;
+    private final LimiteBoites limite;
+
+    private final com.yowyob.proxymedoc.application.port.out.HistoriqueReservationPort historique;
 
     public LiberationLignes(LigneReservationRepositoryPort lignes, StockRepositoryPort stocks,
-                            @Lazy PrescriptionsEngagementUseCase engagement) {
+                            @Lazy PrescriptionsEngagementUseCase engagement, LimiteBoites limite,
+                            com.yowyob.proxymedoc.application.port.out.HistoriqueReservationPort historique) {
         this.lignes = lignes;
         this.stocks = stocks;
         this.engagement = engagement;
+        this.limite = limite;
+        this.historique = historique;
     }
 
-    public Mono<Boolean> exigeNouvelleRoute(Reservation r) {
-        return lignes.parReservation(r.getId()).collectList()
-                .map(l -> l.size() > 1 || l.stream().anyMatch(x -> x.getLignePrescriptionId() != null));
-    }
 
     /** false : ancienne réservation sans ligne, à traiter comme avant. */
     public Mono<Boolean> liberer(Reservation r) {
@@ -45,16 +45,8 @@ public class LiberationLignes {
     public Mono<Void> creerLigne(Reservation r) {
         LigneReservation ligne = LigneReservation.creer(r.getMedicamentId(), r.getQuantite(), null, null);
         ligne.setReservationId(r.getId());
-        return lignes.save(ligne).then();
-    }
-
-    /** Ancienne route : retrait complet. */
-    public Mono<Void> marquerRetiree(Reservation r) {
-        return lignes.parReservation(r.getId())
-                .concatMap(ligne -> {
-                    ligne.setQuantiteDelivree(ligne.getQuantite());
-                    return lignes.save(ligne);
-                })
+        return limite.verifier(r.getPatientId(), r.getMedicamentId(), r.getQuantite())
+                .then(lignes.save(ligne))
                 .then();
     }
 
