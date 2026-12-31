@@ -35,3 +35,5 @@ databaseChangeLog:
       file: db/changelog/017-bloc4-retrait.sql
   - include:
       file: db/changelog/018-bloc4-delai-retrait.sql
+  - include:
+      file: db/changelog/019-bloc4-reorientation.sql

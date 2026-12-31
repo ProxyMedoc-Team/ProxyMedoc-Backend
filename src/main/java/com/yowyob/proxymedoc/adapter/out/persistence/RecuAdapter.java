@@ -58,6 +58,50 @@ class RecuAdapter implements RecuRepositoryPort, RecusPort {
                 });
     }
 
+    @Override
+    public Mono<Long> remplacer(Long recuId, Long pharmacieId, Long auteurId, String motif,
+                                String modeReglement, String reference) {
+        // L'annulation d'abord : un seul reçu actif par réservation, et un seul remplacement gagne.
+        // Le nouveau reçu porte la date de la correction, la même que l'annulation de l'ancien.
+        LocalDateTime maintenant = LocalDateTime.now();
+        return db.sql("UPDATE recu SET annule_le = :date, motif_annulation = :motif "
+                        + "WHERE id = :id AND pharmacie_id = :p AND annule_le IS NULL")
+                .bind("date", maintenant)
+                .bind("motif", motif)
+                .bind("id", recuId)
+                .bind("p", pharmacieId)
+                .fetch().rowsUpdated()
+                .filter(n -> n > 0)
+                .flatMap(n -> numeros.suivant(pharmacieId, LocalDate.now().getYear()))
+                .flatMap(numero -> {
+                    DatabaseClient.GenericExecuteSpec sql = db.sql("""
+                                    INSERT INTO recu (numero, reservation_id, pharmacie_id, pharmacie_nom, patient_id,
+                                        code_ordonnance, montant, mode_reglement, reference, encaisse_par, emis_le,
+                                        remplace_recu_id)
+                                    SELECT :numero, reservation_id, pharmacie_id, pharmacie_nom, patient_id,
+                                        code_ordonnance, montant, COALESCE(:mode, mode_reglement),
+                                        COALESCE(:reference, reference), :auteur, :date, id
+                                      FROM recu WHERE id = :ancien
+                                    RETURNING id
+                                    """)
+                            .bind("numero", numero)
+                            .bind("auteur", auteurId)
+                            .bind("date", maintenant)
+                            .bind("ancien", recuId);
+                    sql = texte(sql, "mode", modeReglement);
+                    sql = texte(sql, "reference", reference);
+                    return sql.map((row, meta) -> row.get("id", Long.class)).one();
+                })
+                .flatMap(nouveau -> db.sql("INSERT INTO recu_ligne "
+                                + "(recu_id, produit, quantite, prix_unitaire, unite_vente) "
+                                + "SELECT :nouveau, produit, quantite, prix_unitaire, unite_vente "
+                                + "FROM recu_ligne WHERE recu_id = :ancien ORDER BY id")
+                        .bind("nouveau", nouveau)
+                        .bind("ancien", recuId)
+                        .then()
+                        .thenReturn(nouveau));
+    }
+
     private Mono<Void> ligne(Long recuId, Ligne l) {
         DatabaseClient.GenericExecuteSpec sql = db.sql("INSERT INTO recu_ligne "
                         + "(recu_id, produit, quantite, prix_unitaire, unite_vente) "
